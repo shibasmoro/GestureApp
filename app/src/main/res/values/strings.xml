@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GestureTab</string>
+    <string name="accessibility_label">GestureTab – Eksekutor Aksi</string>
+    <string name="accessibility_description">Dipakai GestureTab buat menjalankan aksi dari gesture tangan: back, home, recent apps, scroll, swipe halaman, screenshot, kunci layar, dan buka aplikasi. GestureTab tidak membaca isi layar kamu.</string>
+</resources>

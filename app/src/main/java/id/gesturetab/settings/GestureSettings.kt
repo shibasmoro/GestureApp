@@ -60,10 +60,10 @@ class GestureSettings(context: Context) {
 
     /** FPS pemrosesan kamera. Lebih rendah = lebih hemat baterai. */
     var fps: Int
-        get() = prefs.getInt("fps", 15)
+        get() = prefs.getInt("fps", 20)
         set(v) = prefs.edit().putInt("fps", v).apply()
 
-    /** Mode swipe beneran: layar ngikutin tangan real-time. */
+    /** Telapak geser kiri/kanan: layar ngikutin tangan real-time. */
     var airDrag: Boolean
         get() = prefs.getBoolean("air_drag", true)
         set(v) = prefs.edit().putBoolean("air_drag", v).apply()
@@ -77,9 +77,24 @@ class GestureSettings(context: Context) {
         get() = prefs.getBoolean("drag_invert", false)
         set(v) = prefs.edit().putBoolean("drag_invert", v).apply()
 
-    var dragAxisLock: Boolean
-        get() = prefs.getBoolean("drag_axis_lock", true)
-        set(v) = prefs.edit().putBoolean("drag_axis_lock", v).apply()
+    /** ✌️ 2 jari naik: kanan = scroll atas, kiri = scroll bawah. */
+    var twoFingerScroll: Boolean
+        get() = prefs.getBoolean("two_finger_scroll", true)
+        set(v) = prefs.edit().putBoolean("two_finger_scroll", v).apply()
+
+    var swapHands: Boolean
+        get() = prefs.getBoolean("swap_hands", false)
+        set(v) = prefs.edit().putBoolean("swap_hands", v).apply()
+
+    /** ☝️ telunjuk = kursor, tekan jempol = klik. */
+    var pointerMode: Boolean
+        get() = prefs.getBoolean("pointer_mode", true)
+        set(v) = prefs.edit().putBoolean("pointer_mode", v).apply()
+
+    /** 0.4 (gerak dikit, kursor jauh) .. 1.0 (harus gerak lebar). */
+    var pointerArea: Float
+        get() = prefs.getFloat("pointer_area", 0.7f)
+        set(v) = prefs.edit().putFloat("pointer_area", v).apply()
 
     fun engineConfig() = EngineConfig(
         holdMs = holdMs.toLong(),
@@ -87,7 +102,10 @@ class GestureSettings(context: Context) {
         swipeDistance = swipeDistance,
         repeatWhileHeld = repeatWhileHeld,
         airDrag = airDrag,
-        dragAxisLock = dragAxisLock,
+        twoFingerScroll = twoFingerScroll,
+        swapHands = swapHands,
+        pointerMode = pointerMode,
+        pointerArea = pointerArea,
     )
 
     companion object {
@@ -101,7 +119,8 @@ class GestureSettings(context: Context) {
             GestureType.CLOSED_FIST to ActionType.PLAY_PAUSE,
             GestureType.THUMB_UP to ActionType.VOLUME_UP,
             GestureType.THUMB_DOWN to ActionType.VOLUME_DOWN,
-            GestureType.VICTORY to ActionType.SCREENSHOT,
+            // ✌️ & ☝️ dipakai buat scroll & pointer, screenshot pindah ke 🤟
+            GestureType.I_LOVE_YOU to ActionType.SCREENSHOT,
             GestureType.PINCH to ActionType.BACK,
             GestureType.SWIPE_LEFT to ActionType.PAGE_NEXT,
             GestureType.SWIPE_RIGHT to ActionType.PAGE_PREV,

@@ -43,12 +43,16 @@ import com.google.mediapipe.tasks.vision.gesturerecognizer.GestureRecognizerResu
 import id.gesturetab.R
 import id.gesturetab.action.ActionExecutor
 import id.gesturetab.action.AirDragController
+import id.gesturetab.action.GestureActionService
+import id.gesturetab.action.PointerOverlay
 import id.gesturetab.action.ActionResult
 import id.gesturetab.action.ActionType
+import id.gesturetab.engine.DragKind
 import id.gesturetab.engine.DragListener
 import id.gesturetab.engine.GestureEngine
 import id.gesturetab.engine.GestureType
 import id.gesturetab.engine.HandFrame
+import id.gesturetab.engine.PointerListener
 import id.gesturetab.engine.Pt
 import id.gesturetab.settings.GestureSettings
 import id.gesturetab.ui.MainActivity
@@ -68,6 +72,7 @@ class GestureDetectionService : LifecycleService() {
     private lateinit var engine: GestureEngine
     private lateinit var executor: ActionExecutor
     private lateinit var airDrag: AirDragController
+    private val pointerOverlay = PointerOverlay()
     private var lastAccessibilityWarn = 0L
     private lateinit var cameraExecutor: ExecutorService
 
@@ -111,11 +116,17 @@ class GestureDetectionService : LifecycleService() {
         frameIntervalMs = 1000L / settings.fps.coerceIn(5, 30)
         airDrag = AirDragController(settings)
         val dragListener = object : DragListener {
-            override fun onDragStart() { mainHandler.post { onDragStarted() } }
+            override fun onDragStart(kind: DragKind) { mainHandler.post { onDragStarted(kind) } }
             override fun onDragMove(dx: Float, dy: Float) { mainHandler.post { airDrag.move(dx, dy) } }
             override fun onDragEnd() { mainHandler.post { airDrag.end() } }
         }
-        engine = GestureEngine(settings.engineConfig(), dragListener) { gesture ->
+        val pointerListener = object : PointerListener {
+            override fun onPointerShow() { mainHandler.post { onPointerShown() } }
+            override fun onPointerMove(x: Float, y: Float) { mainHandler.post { pointerOverlay.moveToFraction(x, y) } }
+            override fun onPointerClick(x: Float, y: Float) { mainHandler.post { onPointerClicked(x, y) } }
+            override fun onPointerHide() { mainHandler.post { pointerOverlay.hide() } }
+        }
+        engine = GestureEngine(settings.engineConfig(), dragListener, pointerListener) { gesture ->
             mainHandler.post { onGestureDetected(gesture) }
         }
         createNotificationChannel()
@@ -182,6 +193,7 @@ class GestureDetectionService : LifecycleService() {
         recognizer?.close()
         recognizer = null
         executor.release()
+        pointerOverlay.hide()
         started = false
         DetectionState.running.value = false
         DetectionState.paused.value = false
@@ -219,17 +231,26 @@ class GestureDetectionService : LifecycleService() {
     private fun onResult(result: GestureRecognizerResult, input: MPImage) {
         val hand = result.landmarks().firstOrNull()
         val top = result.gestures().firstOrNull()?.firstOrNull()
+        val side = result.handedness().firstOrNull()?.firstOrNull()?.categoryName()
         val frame = HandFrame(
             timestampMs = result.timestampMs(),
             label = top?.categoryName(),
             score = top?.score() ?: 0f,
             landmarks = hand?.map { Pt(it.x(), it.y()) },
             aspectRatio = input.width.toFloat() / input.height.toFloat(),
+            handedness = side,
         )
         engine.process(frame)
         DetectionState.handVisible.value = hand != null
-        DetectionState.liveLabel.value =
-            if (top == null) "-" else "${top.categoryName()} (${(top.score() * 100).toInt()}%)"
+        DetectionState.liveLabel.value = if (top == null) "-" else buildString {
+            append("${top.categoryName()} (${(top.score() * 100).toInt()}%)")
+            when (side) {
+                "Right" -> append(" · tangan kanan")
+                "Left" -> append(" · tangan kiri")
+            }
+            val thumb = engine.lastThumbRatio
+            if (engine.isPointerActive && thumb >= 0f) append(" · jempol ${"%.2f".format(thumb)}")
+        }
     }
 
     // ------------------------------------------------------------------ CameraX
@@ -329,14 +350,37 @@ class GestureDetectionService : LifecycleService() {
         }
     }
 
-    private fun onDragStarted() {
-        DetectionState.lastEvent.value = "🖐️ Swipe beneran (layar ngikutin tangan)"
-        if (!airDrag.start()) {
-            val now = SystemClock.uptimeMillis()
-            if (now - lastAccessibilityWarn > 5000) {
-                lastAccessibilityWarn = now
-                toast("Aktifkan Accessibility GestureTab dulu buat swipe beneran")
-            }
+    private fun onDragStarted(kind: DragKind) {
+        DetectionState.lastEvent.value = when (kind) {
+            DragKind.HORIZONTAL -> "🖐️ Geser kiri/kanan"
+            DragKind.SCROLL_UP -> "✌️ Scroll ke atas (tangan kanan)"
+            DragKind.SCROLL_DOWN -> "✌️ Scroll ke bawah (tangan kiri)"
+        }
+        if (!airDrag.start()) warnAccessibility()
+    }
+
+    private fun onPointerShown() {
+        DetectionState.lastEvent.value = "☝️ Pointer aktif"
+        val svc = GestureActionService.instance
+        if (svc == null || !pointerOverlay.show(svc)) warnAccessibility()
+    }
+
+    private fun onPointerClicked(x: Float, y: Float) {
+        val svc = GestureActionService.instance ?: return warnAccessibility()
+        if (!pointerOverlay.isShowing) return
+        val (px, py) = pointerOverlay.pixelOf(x, y)
+        // Kursor nggak bisa disentuh (FLAG_NOT_TOUCHABLE), jadi tap tembus ke app di bawahnya
+        svc.tap(px, py)
+        pointerOverlay.flashClick()
+        DetectionState.lastEvent.value = "👆 Klik di (${px.toInt()}, ${py.toInt()})"
+        if (settings.vibrate) vibrate()
+    }
+
+    private fun warnAccessibility() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastAccessibilityWarn > 5000) {
+            lastAccessibilityWarn = now
+            toast("Aktifkan Accessibility GestureTab dulu buat fitur ini")
         }
     }
 

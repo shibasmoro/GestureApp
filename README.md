@@ -67,27 +67,33 @@ Vendor ini suka agresif bunuh app background. Tambahan setting:
 | ✊ Kepalan | Tahan | Play / Pause |
 | 👍 Jempol atas | Tahan | Volume naik |
 | 👎 Jempol bawah | Tahan | Volume turun |
-| ✌️ Peace | Tahan | Screenshot |
-| ☝️ Telunjuk atas | Tahan | – |
-| 🤟 I love you | Tahan | – |
+| ✌️ Peace | Gerak ke atas | **Scroll** (lihat di bawah). Jadi pose statis kalau scroll 2 jari dimatiin |
+| ☝️ Telunjuk | Angkat telunjuk | **Kursor/pointer** (lihat di bawah). Jadi pose statis kalau pointer dimatiin |
+| 🤟 I love you | Tahan | Screenshot |
 | 3️⃣ Tiga jari | Tahan (telunjuk + tengah + manis) | – |
 | 4️⃣ Empat jari | Tahan (jempol dilipat) | – |
 | 👌 Pinch / tanda OK | Ujung jempol nempel ujung telunjuk, 3 jari lain lurus | Back |
-| 🖐️ Swipe beneran (default) | Gerakin tangan ke arah mana aja | Layar ikut geser real-time kayak disentuh jari |
-| 👈👉👆👇 Swipe klasik | Kibas cepat (kalau mode swipe beneran dimatiin) | Halaman berikut/sebelumnya, scroll |
+| 🖐️ Telapak geser kiri/kanan | Gerakin telapak ke samping | Layar ikut geser kiri/kanan real-time (ganti halaman) |
+| 👈👉👆👇 Swipe klasik | Kibas cepat (kalau geser telapak dimatiin) | Halaman berikut/sebelumnya, scroll |
 
 Arah gerak udah di-mirror kayak cermin: tangan lu gerak ke kanan = "jari" di layar geser ke kanan.
 
-### Mode swipe beneran (air drag)
-Layar ngikutin tangan lu kayak ada jari yang nempel:
-- **Gerak pelan** → layar geser pelan, ngikutin.
-- **Kibas cepat lalu berhenti** → "jari" langsung diangkat, jadi kontennya meluncur (fling) kayak swipe beneran.
-- **Tangan diam ±0,25 detik** → jari diangkat (biar nggak jadi long-press).
-- **Tangan keluar frame** → jari diangkat.
-- **Mentok tepi layar** → jari diangkat, ditaruh lagi di tengah, lanjut geser (kayak touchpad).
-- Setting: *Jarak geser* (pengali), *Kunci arah* (biar scroll vertikal nggak nyenggol horizontal), *Balik arah*.
+### ✌️ Scroll 2 jari
+- Angkat 2 jari (peace), gerakin **ke atas** kayak swipe.
+- **Tangan kanan = scroll ke atas**, **tangan kiri = scroll ke bawah**.
+- Tangan turun buat ngulang nggak dihitung (kayak ngangkat jari dari layar), jadi bisa swipe-swipe-swipe.
+- Gerak pelan = scroll pelan ngikutin; kibas cepat = konten meluncur (fling).
+- Kalau arahnya kebalik, nyalain **Tukar kanan/kiri**.
 
-Kalau tablet lu aneh (misal sentuhan putus-putus), matiin mode ini di bagian "3. Mode swipe" buat balik ke swipe klasik.
+### 🖐️ Telapak geser kiri/kanan
+Layar ngikutin tangan kayak ada jari nempel: gerak pelan = geser pelan, kibas lalu berhenti = fling, tangan diam ±0,25 detik atau keluar frame = jari diangkat, mentok tepi = diangkat lalu ditaruh lagi di tengah.
+
+### ☝️ Pointer telunjuk
+- Angkat **telunjuk aja** (jari lain dilipat). Kursor bulat muncul dan ngikutin ujung telunjuk.
+- **Klik:** telunjuk tetap nunjuk, **tekan jempol ke sisi telunjuk** (kayak mencet pelatuk), lalu lepas. Kursor kedip hijau = klik.
+- Biar akurat: kursor dihaluskan pakai *One Euro Filter* (anti goyang tapi tetap responsif), dan posisi klik diambil dari ~0,12 detik sebelum jempol nempel, jadi gerakan jempol nggak bikin klik meleset.
+- **Area gerak telunjuk**: kecilin kalau capek harus gerak lebar, gedein kalau kursor terlalu sensitif.
+- Kalau klik susah kebaca, liat angka "jempol" di status app: harus turun di bawah **0.35** pas jempol nempel dan naik di atas **0.55** pas dilepas. Kirim angkanya ke gue buat dikalibrasi.
 
 ### Aksi yang bisa dipilih
 Back, Home, Recent apps, Buka notifikasi, Quick Settings, Scroll atas/bawah, Halaman berikut/sebelumnya, Tap tengah layar, Play/Pause, Next/Prev track, Volume naik/turun, Mute, Screenshot (Android 9+), Kunci layar (Android 9+), Senter, **Buka aplikasi apa aja**.
@@ -123,14 +129,16 @@ Back, Home, Recent apps, Buka notifikasi, Quick Settings, Scroll atas/bawah, Hal
 app/src/main/java/id/gesturetab/
 ├── engine/
 │   ├── GestureType.kt          # daftar gesture
-│   └── GestureEngine.kt        # state machine: landmark → event gesture (pure Kotlin, ada unit test)
+│   ├── GestureEngine.kt        # state machine: landmark → gesture/drag/pointer (pure Kotlin, ada unit test)
+│   └── OneEuroFilter.kt        # penghalus posisi kursor
 ├── service/
 │   ├── GestureDetectionService.kt  # foreground service: CameraX + MediaPipe + notifikasi
 │   └── DetectionState.kt       # state live buat UI (StateFlow)
 ├── action/
 │   ├── ActionType.kt           # daftar aksi
 │   ├── ActionExecutor.kt       # eksekusi aksi (media, volume, senter, dll)
-│   ├── AirDragController.kt    # "jari virtual" buat swipe beneran (stroke bersambung)
+│   ├── AirDragController.kt    # "jari virtual" buat scroll/swipe beneran (stroke bersambung)
+│   ├── PointerOverlay.kt       # kursor bulat di atas semua app
 │   └── GestureActionService.kt # Accessibility Service: back/home/scroll/buka app
 ├── settings/
 │   └── GestureSettings.kt      # mapping & setelan (SharedPreferences)
@@ -144,7 +152,8 @@ Kamera depan (CameraX, 640x480, ~15 fps)
    → rotate + mirror bitmap
    → MediaPipe GestureRecognizer (LIVE_STREAM, async)
    → HandFrame (label + 21 landmark)
-   → GestureEngine (prioritas: Air drag / Swipe → Pinch → Pose statis)
+   → GestureEngine (prioritas: Drag jalan → Pointer → Mulai drag → Swipe klasik → Pinch → Pose statis)
+   ├─ pointer show/move/click → PointerOverlay + tap (dispatchGesture)
    ├─ drag start/move/end → AirDragController → dispatchGesture (continueStroke)
    └─ GestureType → GestureSettings.getAction() → ActionExecutor / GestureActionService
 ```
@@ -170,5 +179,7 @@ Kamera depan (CameraX, 640x480, ~15 fps)
 | "Gagal mulai service kamera" | Buka app dulu, baru tekan Mulai (Android 14+ wajib dari foreground) |
 | Swipe sering kepicu nggak sengaja | Naikin "Jarak swipe" (mode klasik) |
 | Swipe beneran kerasa kebanyakan/kurang jauh | Atur slider "Jarak geser" |
-| Mau scroll diagonal (peta, gambar di-zoom) | Matiin "Kunci arah" |
+| Scroll kanan/kiri kebalik | Nyalain "Tukar kanan/kiri" |
+| Klik pointer nggak kepicu | Cek angka "jempol" di status app, tekan jempol lebih rapat ke sisi telunjuk |
+| Kursor goyang | Mundurin tangan dikit, tambah cahaya, naikin FPS ke 25–30 |
 | Pose telat kepicu | Turunin "Lama tahan pose" |

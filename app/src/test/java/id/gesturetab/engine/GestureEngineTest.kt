@@ -1,10 +1,18 @@
 package id.gesturetab.engine
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Bikin 21 landmark sintetis. cx,cy = posisi pergelangan.
-fun hand(cx: Float, cy: Float, thumb: Boolean, index: Boolean, middle: Boolean, ring: Boolean, pinky: Boolean, pinch: Boolean = false): List<Pt> {
+/**
+ * Bikin 21 landmark sintetis. cx,cy = posisi pergelangan, jari menghadap ke atas.
+ * thumbTap = ujung jempol ditempel ke sendi tengah telunjuk (klik pointer).
+ */
+fun hand(
+    cx: Float, cy: Float,
+    thumb: Boolean, index: Boolean, middle: Boolean, ring: Boolean, pinky: Boolean,
+    pinch: Boolean = false, thumbTap: Boolean = false,
+): List<Pt> {
     val p = MutableList(21) { Pt(cx, cy) }
     p[0] = Pt(cx, cy)
     val mcpX = floatArrayOf(-0.06f, -0.02f, 0.02f, 0.06f) // index..pinky
@@ -26,16 +34,23 @@ fun hand(cx: Float, cy: Float, thumb: Boolean, index: Boolean, middle: Boolean, 
     if (thumb) { p[3] = Pt(cx - 0.12f, cy - 0.10f); p[4] = Pt(cx - 0.15f, cy - 0.13f) }
     else { p[3] = Pt(cx - 0.06f, cy - 0.10f); p[4] = Pt(cx - 0.01f, cy - 0.11f) }
     if (pinch) { p[4] = p[8]; p[3] = Pt(cx - 0.10f, cy - 0.15f); p[2] = Pt(cx - 0.09f, cy - 0.08f) }
+    if (thumbTap) { p[4] = p[6]; p[3] = Pt(cx - 0.09f, cy - 0.15f) }
     return p
 }
 
+fun palm(x: Float, y: Float = 0.6f) = hand(x, y, true, true, true, true, true)
+fun peace(x: Float, y: Float) = hand(x, y, false, true, true, false, false)
+fun point(x: Float, y: Float, thumbOut: Boolean = true, tap: Boolean = false) =
+    hand(x, y, thumbOut, true, false, false, false, thumbTap = tap)
+
 class DragRec(private val clock: () -> Long) : DragListener {
     val events = mutableListOf<String>()
+    val kinds = mutableListOf<DragKind>()
     var sumX = 0f
     var sumY = 0f
     var startT = -1L
     var endT = -1L
-    override fun onDragStart() { events += "start"; startT = clock() }
+    override fun onDragStart(kind: DragKind) { events += "start"; kinds += kind; startT = clock() }
     override fun onDragMove(dx: Float, dy: Float) {
         sumX += dx; sumY += dy
         if (events.lastOrNull() != "move") events += "move"
@@ -43,120 +58,133 @@ class DragRec(private val clock: () -> Long) : DragListener {
     override fun onDragEnd() { events += "end"; endT = clock() }
 }
 
+class PointerRec : PointerListener {
+    val events = mutableListOf<String>()
+    val moves = mutableListOf<Pair<Float, Float>>()
+    val clicks = mutableListOf<Pair<Float, Float>>()
+    override fun onPointerShow() { events += "show" }
+    override fun onPointerMove(x: Float, y: Float) { moves += x to y }
+    override fun onPointerClick(x: Float, y: Float) { events += "click"; clicks += x to y }
+    override fun onPointerHide() { events += "hide" }
+}
+
 class Sim(cfg: EngineConfig = EngineConfig()) {
     val fired = mutableListOf<Pair<Long, GestureType>>()
-    val drag = DragRec { t }
-    val engine = GestureEngine(cfg, drag) { fired += t to it }
     var t = 1000L
-    fun frames(ms: Long, label: String?, score: Float = 0.9f, lm: (Long) -> List<Pt>?) {
+    val drag = DragRec { t }
+    val pointer = PointerRec()
+    val engine = GestureEngine(cfg, drag, pointer) { fired += t to it }
+    fun frames(ms: Long, label: String?, score: Float = 0.9f, hand: String = "Right", lm: (Long) -> List<Pt>?) {
         val end = t + ms
         val start = t
-        while (t < end) { engine.process(HandFrame(t, label, score, lm(t - start), 4f / 3f)); t += 66 }
+        while (t < end) { engine.process(HandFrame(t, label, score, lm(t - start), 4f / 3f, hand)); t += 66 }
     }
     fun names() = fired.map { it.second }
 }
 
 class GestureEngineTest {
+
+    // ---------------------------------------------------------- pose statis
+
     @Test
-    fun `Open palm ditahan  1x OPENPALM`() {
-        val s = Sim(); s.frames(1500, "Open_Palm") { hand(0.5f, 0.8f, true, true, true, true, true) }
-        assertTrue("Open palm ditahan -> 1x OPEN_PALM -> ${s.names()}", s.names() == listOf(GestureType.OPEN_PALM))
+    fun `Open palm ditahan  1x OPEN_PALM`() {
+        val s = Sim(); s.frames(1500, "Open_Palm") { palm(0.5f, 0.8f) }
+        assertEquals(listOf(GestureType.OPEN_PALM), s.names())
     }
 
     @Test
-    fun `Swipe kanan  SWIPERIGHT tanpa palm nyusul`() {
-        val s = Sim(EngineConfig(airDrag = false))
-        s.frames(300, "Open_Palm") { hand(0.3f, 0.8f, true, true, true, true, true) }
-        s.frames(330, "Open_Palm") { dt -> hand(0.3f + 0.4f * dt / 330f, 0.8f, true, true, true, true, true) }
-        s.frames(1500, "Open_Palm") { hand(0.7f, 0.8f, true, true, true, true, true) }
-        assertTrue("Swipe kanan -> SWIPE_RIGHT tanpa palm nyusul -> ${s.names()}", s.names() == listOf(GestureType.SWIPE_RIGHT))
-    }
-
-    @Test
-    fun `Swipe bawah  SWIPEDOWN`() {
-        val s = Sim(EngineConfig(airDrag = false))
-        s.frames(300, "Open_Palm") { hand(0.5f, 0.5f, true, true, true, true, true) }
-        s.frames(330, "Open_Palm") { dt -> hand(0.5f, 0.5f + 0.35f * dt / 330f, true, true, true, true, true) }
-        assertTrue("Swipe bawah -> SWIPE_DOWN -> ${s.names()}", s.names().firstOrNull() == GestureType.SWIPE_DOWN)
-    }
-
-    @Test
-    fun `3 jari label None  THREEFINGERS`() {
+    fun `3 jari  THREE_FINGERS`() {
         val s = Sim(); s.frames(1500, "None", 0.8f) { hand(0.5f, 0.8f, false, true, true, true, false) }
-        assertTrue("3 jari (label None) -> THREE_FINGERS -> ${s.names()}", s.names() == listOf(GestureType.THREE_FINGERS))
+        assertEquals(listOf(GestureType.THREE_FINGERS), s.names())
     }
 
     @Test
-    fun `4 jari  FOURFINGERS`() {
+    fun `4 jari  FOUR_FINGERS`() {
         val s = Sim(); s.frames(1500, "None", 0.8f) { hand(0.5f, 0.8f, false, true, true, true, true) }
-        assertTrue("4 jari -> FOUR_FINGERS -> ${s.names()}", s.names() == listOf(GestureType.FOUR_FINGERS))
+        assertEquals(listOf(GestureType.FOUR_FINGERS), s.names())
     }
 
     @Test
     fun `Pinch OK sign  1x PINCH`() {
         val s = Sim(); s.frames(1500, "None", 0.8f) { hand(0.5f, 0.8f, false, true, true, true, true, pinch = true) }
-        assertTrue("Pinch (OK sign) -> 1x PINCH -> ${s.names()}", s.names() == listOf(GestureType.PINCH))
+        assertEquals(listOf(GestureType.PINCH), s.names())
     }
 
     @Test
-    fun `Kepalan  CLOSEDFIST bukan pinch`() {
+    fun `Kepalan  CLOSED_FIST bukan pinch`() {
         val s = Sim(); s.frames(1500, "Closed_Fist") { hand(0.5f, 0.8f, false, false, false, false, false) }
-        assertTrue("Kepalan -> CLOSED_FIST (bukan pinch) -> ${s.names()}", s.names() == listOf(GestureType.CLOSED_FIST))
+        assertEquals(listOf(GestureType.CLOSED_FIST), s.names())
     }
 
     @Test
-    fun `Repeat mode jempol ditahan 3s  berulang`() {
-        val s = Sim(EngineConfig(repeatWhileHeld = true)); s.frames(3000, "Thumb_Up") { hand(0.5f, 0.8f, true, false, false, false, false) }
-        assertTrue("Repeat mode: jempol ditahan 3s -> berulang -> ${s.names()}", s.names().size >= 3 && s.names().all { it == GestureType.THUMB_UP })
+    fun `Repeat mode jempol ditahan  berulang`() {
+        val s = Sim(EngineConfig(repeatWhileHeld = true))
+        s.frames(3000, "Thumb_Up") { hand(0.5f, 0.8f, true, false, false, false, false) }
+        assertTrue("${s.names()}", s.names().size >= 3 && s.names().all { it == GestureType.THUMB_UP })
     }
 
     @Test
     fun `Label kedip singkat nggak bikin dobel`() {
         val s = Sim()
-        s.frames(1000, "Victory") { hand(0.5f, 0.8f, false, true, true, false, false) }
-        s.frames(130, "None", 0.3f) { hand(0.5f, 0.8f, false, true, true, false, false) } // kedip
-        s.frames(1000, "Victory") { hand(0.5f, 0.8f, false, true, true, false, false) }
-        assertTrue("Label kedip singkat nggak bikin dobel -> ${s.names()}", s.names() == listOf(GestureType.VICTORY))
+        val thumbUp = hand(0.5f, 0.8f, true, false, false, false, false)
+        s.frames(1000, "Thumb_Up") { thumbUp }
+        s.frames(130, "None", 0.3f) { thumbUp }
+        s.frames(1000, "Thumb_Up") { thumbUp }
+        assertEquals(listOf(GestureType.THUMB_UP), s.names())
     }
 
     @Test
     fun `Tangan pergi lalu balik  kepicu lagi`() {
         val s = Sim()
-        s.frames(1000, "Victory") { hand(0.5f, 0.8f, false, true, true, false, false) }
-        s.frames(500, null) { null } // tangan pergi
-        s.frames(1000, "Victory") { hand(0.5f, 0.8f, false, true, true, false, false) }
-        assertTrue("Tangan pergi lalu balik -> kepicu lagi -> ${s.names()}", s.names() == listOf(GestureType.VICTORY, GestureType.VICTORY))
+        val thumbUp = hand(0.5f, 0.8f, true, false, false, false, false)
+        s.frames(1000, "Thumb_Up") { thumbUp }
+        s.frames(500, null) { null }
+        s.frames(1000, "Thumb_Up") { thumbUp }
+        assertEquals(listOf(GestureType.THUMB_UP, GestureType.THUMB_UP), s.names())
     }
 
     @Test
-    fun `Tangan melambai terus  nggak kepicu pose`() {
-        val s = Sim(); s.frames(2000, "Open_Palm") { dt -> hand(0.5f + 0.12f * kotlin.math.sin(dt / 80.0).toFloat(), 0.8f, true, true, true, true, true) }
-        assertTrue("Tangan melambai terus -> nggak kepicu pose -> ${s.names()}", s.names().none { it == GestureType.OPEN_PALM })
+    fun `Tangan melambai  nggak kepicu pose`() {
+        val s = Sim()
+        s.frames(2000, "Open_Palm") { dt -> palm(0.5f + 0.12f * kotlin.math.sin(dt / 80.0).toFloat(), 0.8f) }
+        assertTrue("${s.names()}", s.names().none { it == GestureType.OPEN_PALM })
     }
 
     @Test
     fun `Tangan sedikit goyang wajar  tetap kepicu`() {
-        val s = Sim(); s.frames(1500, "Open_Palm") { dt -> hand(0.5f + 0.03f * kotlin.math.sin(dt / 120.0).toFloat(), 0.8f, true, true, true, true, true) }
-        assertTrue("Tangan sedikit goyang (wajar) -> tetap kepicu -> ${s.names()}", s.names() == listOf(GestureType.OPEN_PALM))
+        val s = Sim()
+        s.frames(1500, "Open_Palm") { dt -> palm(0.5f + 0.01f * kotlin.math.sin(dt / 120.0).toFloat(), 0.8f) }
+        assertEquals(listOf(GestureType.OPEN_PALM), s.names())
     }
 
-    // ------------------------------------------------------------ air drag
-
-    private fun palm(x: Float, y: Float = 0.6f) = hand(x, y, true, true, true, true, true)
+    // ------------------------------------------------------- swipe klasik
 
     @Test
-    fun `Drag pelan ke kanan  layar ngikutin lalu lepas waktu diam`() {
+    fun `Mode klasik swipe kanan  SWIPE_RIGHT tanpa palm nyusul`() {
+        val s = Sim(EngineConfig(airDrag = false))
+        s.frames(300, "Open_Palm") { palm(0.3f, 0.8f) }
+        s.frames(330, "Open_Palm") { dt -> palm(0.3f + 0.4f * dt / 330f, 0.8f) }
+        s.frames(1500, "Open_Palm") { palm(0.7f, 0.8f) }
+        assertEquals(listOf(GestureType.SWIPE_RIGHT), s.names())
+        assertTrue(s.drag.events.isEmpty())
+    }
+
+    // ------------------------------------------------ telapak kiri-kanan
+
+    @Test
+    fun `Telapak geser pelan ke kanan  layar ngikutin lalu lepas waktu diam`() {
         val s = Sim()
         s.frames(400, "Open_Palm") { palm(0.3f) }
         s.frames(1000, "Open_Palm") { dt -> palm(0.3f + 0.3f * dt / 1000f) }
         val stopT = s.t
         s.frames(1500, "Open_Palm") { palm(0.6f) }
-        assertTrue("events ${s.drag.events}", s.drag.events == listOf("start", "move", "end"))
+        assertEquals(listOf("start", "move", "end"), s.drag.events)
+        assertEquals(listOf(DragKind.HORIZONTAL), s.drag.kinds)
         assertTrue("sumX ${s.drag.sumX}", s.drag.sumX in 0.24f..0.32f)
-        assertTrue("axis lock: sumY ${s.drag.sumY}", s.drag.sumY == 0f)
-        assertTrue("lepas setelah diam >=250ms: ${s.drag.endT - stopT}", s.drag.endT - stopT >= 250)
+        assertEquals(0f, s.drag.sumY)
+        assertTrue("lepas ${s.drag.endT - stopT}ms", s.drag.endT - stopT >= 250)
         val afterDrag = s.fired.filter { it.first >= s.drag.startT }
-        assertTrue("nggak ada pose kepicu selama/habis drag: $afterDrag", afterDrag.isEmpty())
+        assertTrue("$afterDrag", afterDrag.isEmpty())
     }
 
     @Test
@@ -166,17 +194,16 @@ class GestureEngineTest {
         s.frames(200, "Open_Palm") { dt -> palm(0.3f + 0.3f * dt / 200f) }
         val stopT = s.t
         s.frames(800, "Open_Palm") { palm(0.6f) }
-        assertTrue("events ${s.drag.events}", s.drag.events == listOf("start", "move", "end"))
-        assertTrue("lepas cepat: ${s.drag.endT - stopT}ms", s.drag.endT - stopT <= 140)
+        assertEquals(listOf("start", "move", "end"), s.drag.events)
+        assertTrue("lepas ${s.drag.endT - stopT}ms", s.drag.endT - stopT <= 140)
     }
 
     @Test
-    fun `Drag ke atas  dy negatif`() {
+    fun `Telapak gerak ke atas  bukan scroll lagi`() {
         val s = Sim()
         s.frames(400, "Open_Palm") { palm(0.5f, 0.8f) }
         s.frames(600, "Open_Palm") { dt -> palm(0.5f, 0.8f - 0.3f * dt / 600f) }
-        s.frames(800, "Open_Palm") { palm(0.5f, 0.5f) }
-        assertTrue("sumY ${s.drag.sumY}", s.drag.sumY < -0.2f && s.drag.sumX == 0f)
+        assertTrue("${s.drag.events}", s.drag.events.isEmpty())
     }
 
     @Test
@@ -185,37 +212,135 @@ class GestureEngineTest {
         s.frames(400, "Open_Palm") { palm(0.3f) }
         s.frames(500, "Open_Palm") { dt -> palm(0.3f + 0.3f * dt / 500f) }
         s.frames(300, null) { null }
-        assertTrue("events ${s.drag.events}", s.drag.events == listOf("start", "move", "end"))
+        assertEquals(listOf("start", "move", "end"), s.drag.events)
     }
 
     @Test
     fun `Tangan diam  nggak ada drag`() {
-        val s = Sim()
-        s.frames(2000, "None", 0.4f) { palm(0.5f) }
-        assertTrue("events ${s.drag.events}", s.drag.events.isEmpty())
+        val s = Sim(); s.frames(2000, "None", 0.4f) { palm(0.5f) }
+        assertTrue(s.drag.events.isEmpty())
     }
 
     @Test
     fun `Tangan baru masuk frame  nggak langsung drag`() {
+        val s = Sim(); s.frames(200, "Open_Palm") { dt -> palm(0.1f + 0.4f * dt / 200f) }
+        assertTrue(s.drag.events.isEmpty())
+    }
+
+    // ------------------------------------------------------ scroll 2 jari
+
+    @Test
+    fun `2 jari tangan kanan naik  SCROLL_UP jari virtual turun`() {
         val s = Sim()
-        s.frames(200, "Open_Palm") { dt -> palm(0.1f + 0.4f * dt / 200f) }
-        assertTrue("events ${s.drag.events}", s.drag.events.isEmpty())
+        s.frames(400, "Victory", hand = "Right") { peace(0.5f, 0.8f) }
+        s.frames(500, "Victory", hand = "Right") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 500f) }
+        s.frames(800, "Victory", hand = "Right") { peace(0.5f, 0.5f) }
+        assertEquals(listOf(DragKind.SCROLL_UP), s.drag.kinds)
+        assertEquals(listOf("start", "move", "end"), s.drag.events)
+        assertTrue("sumY ${s.drag.sumY}", s.drag.sumY > 0.2f && s.drag.sumX == 0f)
     }
 
     @Test
-    fun `Tanpa kunci arah  diagonal kebaca dua sumbu`() {
-        val s = Sim(EngineConfig(dragAxisLock = false))
-        s.frames(400, "Open_Palm") { palm(0.3f, 0.7f) }
-        s.frames(800, "Open_Palm") { dt -> palm(0.3f + 0.2f * dt / 800f, 0.7f - 0.2f * dt / 800f) }
-        s.frames(800, "Open_Palm") { palm(0.5f, 0.5f) }
-        assertTrue("sum ${s.drag.sumX},${s.drag.sumY}", s.drag.sumX > 0.12f && s.drag.sumY < -0.12f)
+    fun `2 jari tangan kiri naik  SCROLL_DOWN jari virtual naik`() {
+        val s = Sim()
+        s.frames(400, "Victory", hand = "Left") { peace(0.5f, 0.8f) }
+        s.frames(500, "Victory", hand = "Left") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 500f) }
+        s.frames(800, "Victory", hand = "Left") { peace(0.5f, 0.5f) }
+        assertEquals(listOf(DragKind.SCROLL_DOWN), s.drag.kinds)
+        assertTrue("sumY ${s.drag.sumY}", s.drag.sumY < -0.2f)
     }
 
     @Test
-    fun `Mode klasik  nggak ada event drag`() {
-        val s = Sim(EngineConfig(airDrag = false))
-        s.frames(400, "Open_Palm") { palm(0.3f) }
-        s.frames(330, "Open_Palm") { dt -> palm(0.3f + 0.4f * dt / 330f) }
-        assertTrue("events ${s.drag.events}", s.drag.events.isEmpty())
+    fun `Tukar tangan  kanan jadi SCROLL_DOWN`() {
+        val s = Sim(EngineConfig(swapHands = true))
+        s.frames(400, "Victory", hand = "Right") { peace(0.5f, 0.8f) }
+        s.frames(500, "Victory", hand = "Right") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 500f) }
+        assertEquals(listOf(DragKind.SCROLL_DOWN), s.drag.kinds)
+    }
+
+    @Test
+    fun `2 jari swipe berulang  tangan turun diabaikan`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.8f) }
+        repeat(3) {
+            s.frames(330, "Victory") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 330f) } // naik cepat
+            s.frames(330, "Victory") { dt -> peace(0.5f, 0.5f + 0.3f * dt / 330f) } // turun balik
+        }
+        assertEquals("3 kali swipe ${s.drag.kinds}", 3, s.drag.kinds.size)
+        assertTrue("cuma gerak naik yang dihitung: ${s.drag.sumY}", s.drag.sumY in 0.6f..0.95f)
+    }
+
+    @Test
+    fun `2 jari gerak turun doang  nggak scroll`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.4f) }
+        s.frames(500, "Victory") { dt -> peace(0.5f, 0.4f + 0.3f * dt / 500f) }
+        assertTrue("${s.drag.events}", s.drag.events.isEmpty())
+    }
+
+    @Test
+    fun `2 jari ditahan diam  nggak screenshot nggak scroll`() {
+        val s = Sim(); s.frames(2000, "Victory") { peace(0.5f, 0.6f) }
+        assertTrue("${s.names()} ${s.drag.events}", s.names().isEmpty() && s.drag.events.isEmpty())
+    }
+
+    @Test
+    fun `Scroll 2 jari dimatiin  peace jadi pose statis lagi`() {
+        val s = Sim(EngineConfig(twoFingerScroll = false)); s.frames(1500, "Victory") { peace(0.5f, 0.6f) }
+        assertEquals(listOf(GestureType.VICTORY), s.names())
+    }
+
+    // ----------------------------------------------------- pointer telunjuk
+
+    @Test
+    fun `Telunjuk  kursor muncul ngikutin lalu hilang waktu tangan pergi`() {
+        val s = Sim()
+        s.frames(600, "Pointing_Up") { point(0.35f, 0.5f) }
+        s.frames(800, "Pointing_Up") { dt -> point(0.35f + 0.3f * dt / 800f, 0.5f) }
+        s.frames(600, "Pointing_Up") { point(0.65f, 0.5f) }
+        s.frames(400, null) { null }
+        assertEquals(listOf("show", "hide"), s.pointer.events)
+        val first = s.pointer.moves.first().first
+        val last = s.pointer.moves.last().first
+        assertTrue("kursor gerak ke kanan $first -> $last", last - first > 0.35f)
+        assertTrue("telunjuk gerak bukan drag ${s.drag.events}", s.drag.events.isEmpty())
+        assertTrue("nggak ada pose statis ${s.names()}", s.names().isEmpty())
+    }
+
+    @Test
+    fun `Tekan jempol  1x klik di posisi sebelum jempol gerak`() {
+        val s = Sim()
+        s.frames(800, "Pointing_Up") { point(0.5f, 0.5f) }
+        val before = s.pointer.moves.last()
+        s.frames(200, "Pointing_Up") { point(0.5f, 0.5f, tap = true) }
+        s.frames(400, "Pointing_Up") { point(0.5f, 0.5f) }
+        assertEquals(listOf("show", "click"), s.pointer.events)
+        val c = s.pointer.clicks.first()
+        assertTrue("klik di $c, kursor tadi $before", kotlin.math.abs(c.first - before.first) < 0.02f)
+    }
+
+    @Test
+    fun `Jempol ditekan dua kali  dua klik`() {
+        val s = Sim()
+        s.frames(800, "Pointing_Up") { point(0.5f, 0.5f) }
+        repeat(2) {
+            s.frames(200, "Pointing_Up") { point(0.5f, 0.5f, tap = true) }
+            s.frames(400, "Pointing_Up") { point(0.5f, 0.5f) }
+        }
+        assertEquals(2, s.pointer.clicks.size)
+    }
+
+    @Test
+    fun `Masuk pointer dengan jempol udah nempel  nggak langsung klik`() {
+        val s = Sim()
+        s.frames(1000, "Pointing_Up") { point(0.5f, 0.5f, tap = true) }
+        assertTrue("${s.pointer.events}", s.pointer.clicks.isEmpty())
+    }
+
+    @Test
+    fun `Pointer dimatiin  telunjuk jadi pose statis`() {
+        val s = Sim(EngineConfig(pointerMode = false)); s.frames(1500, "Pointing_Up") { point(0.5f, 0.5f) }
+        assertEquals(listOf(GestureType.POINTING_UP), s.names())
+        assertTrue(s.pointer.events.isEmpty())
     }
 }

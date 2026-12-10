@@ -142,6 +142,8 @@ private fun MainScreen() {
     }
     var pickAppFor by remember { mutableStateOf<GestureType?>(null) }
     var airDrag by remember { mutableStateOf(settings.airDrag) }
+    var twoFingerScroll by remember { mutableStateOf(settings.twoFingerScroll) }
+    var pointerMode by remember { mutableStateOf(settings.pointerMode) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().safeDrawingPadding(),
@@ -256,27 +258,39 @@ private fun MainScreen() {
             }
         }
 
-        // ------------------------------------------------------------ Mode swipe
+        // ------------------------------------------------------------ Gerakan
         item {
-            SectionCard("3. Mode swipe") {
-                SwitchRow("Swipe beneran: layar ngikutin gerakan tangan", airDrag) {
+            SectionCard("3. Gerakan (layar ngikutin tangan)") {
+                if (!accessibilityOn) {
+                    Text("Butuh Accessibility aktif", color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                SwitchRow("✌️ Scroll 2 jari: gerak ke atas, kanan = scroll atas, kiri = scroll bawah", twoFingerScroll) {
+                    twoFingerScroll = it; settings.twoFingerScroll = it
+                }
+                if (twoFingerScroll) {
+                    Text(
+                        "Angkat 2 jari (peace), terus gerakin ke atas kayak swipe. Tangan turun buat ngulang " +
+                            "nggak dihitung, jadi bisa swipe-swipe-swipe. Kibas cepat = konten meluncur.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    var swap by remember { mutableStateOf(settings.swapHands) }
+                    SwitchRow("Tukar kanan/kiri (kalau arahnya kebalik)", swap) {
+                        swap = it; settings.swapHands = it
+                    }
+                }
+                SwitchRow("🖐️ Telapak geser kiri/kanan = swipe halaman beneran", airDrag) {
                     airDrag = it; settings.airDrag = it
                 }
-                Text(
-                    if (airDrag)
-                        "Gerakin tangan di depan kamera, layar ikut geser kayak disentuh jari. " +
-                            "Gerak pelan = geser pelan. Kibas cepat lalu berhenti = konten meluncur (fling). " +
-                            "Tangan diam sebentar = jari diangkat."
-                    else
-                        "Mode klasik: satu kibasan = satu aksi (atur di bagian Gesture → Aksi).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (airDrag) {
-                    if (!accessibilityOn) {
-                        Text("Butuh Accessibility aktif", color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
+                if (!airDrag) {
+                    Text(
+                        "Mode klasik: satu kibasan telapak = satu aksi (atur di bagian Gesture → Aksi).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (twoFingerScroll || airDrag) {
                     var gain by remember { mutableFloatStateOf(settings.dragGain) }
                     LabeledSlider(
                         "Jarak geser: ${"%.1f".format(gain)}x (gede = tangan gerak dikit, layar geser jauh)",
@@ -285,13 +299,41 @@ private fun MainScreen() {
                         gain = (it * 2).roundToInt() / 2f
                         settings.dragGain = gain
                     }
-                    var axisLock by remember { mutableStateOf(settings.dragAxisLock) }
-                    SwitchRow("Kunci arah (cuma atas-bawah ATAU kiri-kanan per geseran)", axisLock) {
-                        axisLock = it; settings.dragAxisLock = it
-                    }
                     var invert by remember { mutableStateOf(settings.dragInvert) }
-                    SwitchRow("Balik arah (tangan ke atas = konten turun)", invert) {
+                    SwitchRow("Balik arah geser", invert) {
                         invert = it; settings.dragInvert = it
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ Pointer
+        item {
+            SectionCard("4. Pointer telunjuk") {
+                SwitchRow("☝️ Telunjuk jadi kursor, tekan jempol = klik", pointerMode) {
+                    pointerMode = it; settings.pointerMode = it
+                }
+                if (pointerMode) {
+                    Text(
+                        "Cara pakai: angkat telunjuk aja (jari lain dilipat), kursor bulat muncul dan ngikutin " +
+                            "ujung telunjuk. Buat klik, telunjuk tetap nunjuk, terus tekan jempol ke sisi " +
+                            "telunjuk (kayak mencet pelatuk), lalu lepas lagi. Kursor berubah hijau = klik.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Tips akurat: tangan agak jauh dari kamera (±50 cm), cahaya terang dari depan, " +
+                            "dan diamin kursor sebentar sebelum klik.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    var area by remember { mutableFloatStateOf(settings.pointerArea) }
+                    LabeledSlider(
+                        "Area gerak telunjuk: ${(area * 100).roundToInt()}% (kecil = gerak dikit, kursor jauh)",
+                        area, 0.4f..1f, 5
+                    ) {
+                        area = (it * 10).roundToInt() / 10f
+                        settings.pointerArea = area
                     }
                 }
             }
@@ -299,10 +341,10 @@ private fun MainScreen() {
 
         // ------------------------------------------------------------ Mapping
         item {
-            SectionCard("4. Gesture → Aksi") {
+            SectionCard("5. Gesture → Aksi") {
                 Text(
-                    if (airDrag) "Pose ditahan ±setengah detik. Swipe dipegang mode swipe beneran, jadi nggak muncul di sini."
-                    else "Pose ditahan ±setengah detik. Swipe = gerakin tangan cepat di depan kamera depan.",
+                    "Pose ditahan ±setengah detik. Gesture yang lagi dipakai buat gerakan/pointer " +
+                        "(✌️, ☝️, swipe telapak) disembunyiin dari sini.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -313,7 +355,12 @@ private fun MainScreen() {
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    GestureType.entries.filter { it.kind == kind && !(airDrag && it.name.startsWith("SWIPE_")) }.forEach { g ->
+                    GestureType.entries.filter { g ->
+                        g.kind == kind &&
+                            !(airDrag && g.name.startsWith("SWIPE_")) &&
+                            !(twoFingerScroll && g == GestureType.VICTORY) &&
+                            !(pointerMode && g == GestureType.POINTING_UP)
+                    }.forEach { g ->
                         val action = mapping[g] ?: ActionType.NONE
                         MappingRow(
                             gesture = g,
@@ -335,7 +382,7 @@ private fun MainScreen() {
 
         // ------------------------------------------------------------ Sensitivitas
         item {
-            SectionCard("5. Sensitivitas & feedback") {
+            SectionCard("6. Sensitivitas & feedback") {
                 var hold by remember { mutableIntStateOf(settings.holdMs) }
                 LabeledSlider("Lama tahan pose: ${hold} ms", hold.toFloat(), 250f..1500f, 24) {
                     hold = (it / 50).roundToInt() * 50

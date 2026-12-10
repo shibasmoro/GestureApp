@@ -310,14 +310,14 @@ private fun MainScreen() {
         // ------------------------------------------------------------ Pointer
         item {
             SectionCard("4. Pointer telunjuk") {
-                SwitchRow("☝️ Telunjuk jadi kursor, tekan jempol = klik", pointerMode) {
+                SwitchRow("☝️ Telunjuk jadi kursor, jempol ketemu jari tengah = klik", pointerMode) {
                     pointerMode = it; settings.pointerMode = it
                 }
                 if (pointerMode) {
                     Text(
                         "Cara pakai: angkat telunjuk aja (jari lain dilipat), kursor bulat muncul dan ngikutin " +
-                            "ujung telunjuk. Buat klik, telunjuk tetap nunjuk, terus tekan jempol ke sisi " +
-                            "telunjuk (kayak mencet pelatuk), lalu lepas lagi. Kursor berubah hijau = klik.",
+                            "ujung telunjuk. Buat klik, telunjuk tetap nunjuk, terus temuin ujung jempol " +
+                            "sama ujung jari tengah, lalu pisahin lagi. Kursor berubah hijau = klik.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

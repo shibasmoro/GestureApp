@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * Bikin 21 landmark sintetis. cx,cy = posisi pergelangan, jari menghadap ke atas.
- * thumbTap = ujung jempol ditempel ke sendi tengah telunjuk (klik pointer).
+ * thumbTap = ujung jempol ketemu ujung jari tengah (klik pointer).
  */
 fun hand(
     cx: Float, cy: Float,
@@ -34,7 +34,7 @@ fun hand(
     if (thumb) { p[3] = Pt(cx - 0.12f, cy - 0.10f); p[4] = Pt(cx - 0.15f, cy - 0.13f) }
     else { p[3] = Pt(cx - 0.06f, cy - 0.10f); p[4] = Pt(cx - 0.01f, cy - 0.11f) }
     if (pinch) { p[4] = p[8]; p[3] = Pt(cx - 0.10f, cy - 0.15f); p[2] = Pt(cx - 0.09f, cy - 0.08f) }
-    if (thumbTap) { p[4] = p[6]; p[3] = Pt(cx - 0.09f, cy - 0.15f) }
+    if (thumbTap) { p[4] = p[12]; p[3] = Pt(cx - 0.06f, cy - 0.12f) }
     return p
 }
 
@@ -308,7 +308,7 @@ class GestureEngineTest {
     }
 
     @Test
-    fun `Tekan jempol  1x klik di posisi sebelum jempol gerak`() {
+    fun `Jempol ketemu jari tengah  1x klik di posisi sebelum jari gerak`() {
         val s = Sim()
         s.frames(800, "Pointing_Up") { point(0.5f, 0.5f) }
         val before = s.pointer.moves.last()
@@ -320,7 +320,7 @@ class GestureEngineTest {
     }
 
     @Test
-    fun `Jempol ditekan dua kali  dua klik`() {
+    fun `Jempol jari tengah dua kali  dua klik`() {
         val s = Sim()
         s.frames(800, "Pointing_Up") { point(0.5f, 0.5f) }
         repeat(2) {
@@ -342,5 +342,43 @@ class GestureEngineTest {
         val s = Sim(EngineConfig(pointerMode = false)); s.frames(1500, "Pointing_Up") { point(0.5f, 0.5f) }
         assertEquals(listOf(GestureType.POINTING_UP), s.names())
         assertTrue(s.pointer.events.isEmpty())
+    }
+
+    @Test
+    fun `Jari tengah agak kebuka waktu klik  pointer tetap aktif dan klik kebaca`() {
+        val s = Sim()
+        s.frames(800, "Pointing_Up") { point(0.5f, 0.5f) }
+        // jari tengah setengah kebuka nyamperin jempol, label model jadi None
+        s.frames(200, "None", 0.4f) {
+            val p = hand(0.5f, 0.5f, false, true, true, false, false).toMutableList()
+            p[4] = p[12]
+            p
+        }
+        s.frames(400, "Pointing_Up") { point(0.5f, 0.5f) }
+        assertEquals(listOf("show", "click"), s.pointer.events)
+    }
+
+    @Test
+    fun `Jempol nempel telunjuk doang  bukan klik`() {
+        val s = Sim()
+        s.frames(800, "Pointing_Up") { point(0.5f, 0.5f) }
+        s.frames(200, "Pointing_Up") {
+            val p = point(0.5f, 0.5f).toMutableList()
+            p[4] = p[6] // jempol ke sendi telunjuk, bukan ke jari tengah
+            p
+        }
+        s.frames(400, "Pointing_Up") { point(0.5f, 0.5f) }
+        assertTrue("${s.pointer.events}", s.pointer.clicks.isEmpty())
+    }
+
+    @Test
+    fun `Scroll 2 jari kena motion blur  tetap scroll bukan pointer`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.8f) }
+        // waktu gerak cepat, jari tengah kebaca kelipat & label hilang
+        s.frames(400, "None", 0.3f) { dt -> point(0.5f, 0.8f - 0.3f * dt / 400f, thumbOut = false) }
+        s.frames(600, "Victory") { peace(0.5f, 0.5f) }
+        assertEquals(listOf(DragKind.SCROLL_UP), s.drag.kinds)
+        assertTrue("nggak masuk pointer ${s.pointer.events}", s.pointer.events.isEmpty())
     }
 }

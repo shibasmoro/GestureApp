@@ -249,7 +249,7 @@ class GestureDetectionService : LifecycleService() {
                 "Left" -> append(" · tangan kiri")
             }
             val thumb = engine.lastThumbRatio
-            if (engine.isPointerActive && thumb >= 0f) append(" · jempol ${"%.2f".format(thumb)}")
+            if (engine.isPointerActive && thumb >= 0f) append(" · jempol-tengah ${"%.2f".format(thumb)}")
         }
     }
 

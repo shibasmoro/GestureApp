@@ -51,7 +51,7 @@ data class EngineConfig(
     val flickSpeed: Float = 0.9f,
 
     // ---- Pointer telunjuk ----
-    /** ☝️ telunjuk = kursor, tekan jempol = klik. */
+    /** ☝️ telunjuk = kursor, jempol ketemu jari tengah = klik. */
     val pointerMode: Boolean = true,
     /** Luas area gerak telunjuk di depan kamera (fraksi frame). Kecil = gerak dikit kursor jauh. */
     val pointerArea: Float = 0.7f,
@@ -79,7 +79,7 @@ interface PointerListener {
  * Murni Kotlin (tanpa Android API) jadi gampang di-unit-test.
  *
  * Urutan prioritas per frame:
- *   Drag yang lagi jalan → Pointer telunjuk → Mulai drag (✌️ scroll / telapak kiri-kanan)
+ *   Drag yang lagi jalan → Pointer telunjuk (klik: jempol + jari tengah) → Mulai drag (✌️ scroll / telapak kiri-kanan)
  *   → Swipe klasik → Pinch → Pose statis.
  */
 class GestureEngine(
@@ -125,10 +125,13 @@ class GestureEngine(
     private var thumbClosed: Boolean? = null
     private var lastClickT = 0L
 
+    /** Terakhir kali pose ✌️ kelihatan (buat toleransi motion blur waktu tangan gerak cepat). */
+    private var lastTwoFingerT = 0L
+
     val isDragging: Boolean get() = dragging
     val isPointerActive: Boolean get() = pointerActive
 
-    /** Rasio jarak jempol ke telunjuk terakhir (buat kalibrasi klik di UI). */
+    /** Rasio jarak ujung jempol ke ujung jari tengah terakhir (buat kalibrasi klik di UI). */
     @Volatile var lastThumbRatio: Float = -1f
         private set
 
@@ -144,6 +147,7 @@ class GestureEngine(
         releaseSince = 0L
         pinchActive = false
         pinchSince = 0L
+        lastTwoFingerT = 0L
     }
 
     @Synchronized
@@ -159,6 +163,7 @@ class GestureEngine(
         if (handPresentSince == 0L) handPresentSince = t
 
         val center = palmCenter(lm)
+        if (cfg.twoFingerScroll && isTwoFingerPose(frame, lm, ar)) lastTwoFingerT = t
         history.addLast(Sample(t, center.x, center.y))
         while (history.isNotEmpty() && t - history.first().t > cfg.swipeWindowMs) history.removeFirst()
 
@@ -186,7 +191,10 @@ class GestureEngine(
             if (ref != null) {
                 val dx = center.x - ref.x
                 val dy = center.y - ref.y
-                val twoFinger = cfg.twoFingerScroll && isTwoFingerPose(frame, lm, ar)
+                // Pakai memori: waktu tangan gerak cepat, kamera suka blur dan pose ✌️
+                // kebaca jadi pose lain beberapa frame.
+                val twoFinger = cfg.twoFingerScroll && lastTwoFingerT > 0L &&
+                    t - lastTwoFingerT <= TWO_FINGER_MEMORY_MS
                 if (twoFinger) {
                     val up = -dy
                     if (up >= cfg.dragStartDistance && up > abs(dx)) {
@@ -285,7 +293,25 @@ class GestureEngine(
 
     /** @return true kalau frame ini "dimakan" mode pointer (langkah lain di-skip). */
     private fun handlePointer(frame: HandFrame, lm: List<Pt>, ar: Float, t: Long, cfg: EngineConfig): Boolean {
-        val isPointer = isPointerPose(frame, lm, ar)
+        val hs = handSize(lm, ar)
+        // Klik = ujung jempol ketemu ujung jari tengah
+        val thumbD = minOf(
+            dist(lm[THUMB_TIP], lm[MIDDLE_TIP], ar),
+            dist(lm[THUMB_TIP], lm[MIDDLE_MCP + 2], ar),
+        ) / hs
+
+        val isPointer = if (!pointerActive) {
+            // Masuk mode pointer: telunjuk doang. Jangan masuk kalau barusan pose ✌️
+            // (lagi scroll, jari tengah blur kebaca kelipat).
+            isPointerPose(frame, lm, ar) &&
+                !(cfg.twoFingerScroll && lastTwoFingerT > 0L && t - lastTwoFingerT <= TWO_FINGER_MEMORY_MS)
+        } else {
+            // Tetap di mode pointer selama telunjuk lurus, manis & kelingking kelipat.
+            // Jari tengah boleh gerak (buat klik), asal lagi deket jempol.
+            isPointerPose(frame, lm, ar) ||
+                (isFingerExtended(lm, INDEX_MCP, ar) && !isFingerExtended(lm, RING_MCP, ar) &&
+                    !isFingerExtended(lm, PINKY_MCP, ar) && thumbD < THUMB_OPEN)
+        }
 
         if (!pointerActive) {
             if (!isPointer) {
@@ -328,13 +354,6 @@ class GestureEngine(
         while (cursorHistory.isNotEmpty() && t - cursorHistory.first().t > 500) cursorHistory.removeFirst()
         pointerListener?.onPointerMove(sx, sy)
 
-        // Klik = jempol ditekan ke sisi telunjuk (kayak mencet pelatuk)
-        val hs = handSize(lm, ar)
-        val thumbD = minOf(
-            dist(lm[THUMB_TIP], lm[INDEX_MCP], ar),
-            dist(lm[THUMB_TIP], lm[INDEX_MCP + 1], ar),
-            dist(lm[THUMB_TIP], lm[INDEX_MCP + 2], ar),
-        ) / hs
         lastThumbRatio = thumbD
         val closed: Boolean? = when {
             thumbD < THUMB_CLOSE -> true
@@ -556,6 +575,7 @@ class GestureEngine(
         const val INDEX_MCP = 5
         const val INDEX_TIP = 8
         const val MIDDLE_MCP = 9
+        const val MIDDLE_TIP = 12
         const val RING_MCP = 13
         const val PINKY_MCP = 17
 
@@ -580,9 +600,10 @@ class GestureEngine(
         private const val POINTER_EXIT_MS = 300L
         /** Titik tengah vertikal area gerak telunjuk (tangan biasanya agak di atas tengah frame). */
         private const val POINTER_CENTER_Y = 0.42f
-        /** Jempol nempel ke telunjuk kalau rasio < ini, lepas kalau > THUMB_OPEN. */
-        private const val THUMB_CLOSE = 0.35f
-        private const val THUMB_OPEN = 0.55f
+        /** Jempol ketemu jari tengah kalau rasio < ini, lepas kalau > THUMB_OPEN. */
+        private const val THUMB_CLOSE = 0.25f
+        private const val THUMB_OPEN = 0.42f
+        private const val TWO_FINGER_MEMORY_MS = 350L
         private const val CLICK_LOOKBACK_MS = 120L
         private const val CLICK_DEBOUNCE_MS = 350L
     }

@@ -399,7 +399,7 @@ private fun MainScreen() {
                     settings.swipeDistance = swipe
                 }
                 var fps by remember { mutableIntStateOf(settings.fps) }
-                LabeledSlider("FPS (Frames Per Second) proses: $fps (kecil = hemat baterai)", fps.toFloat(), 5f..30f, 4) {
+                LabeledSlider("FPS (Frames Per Second) waktu ada tangan: $fps (gede = lebih mulus; tanpa tangan otomatis 8 fps)", fps.toFloat(), 10f..30f, 3) {
                     fps = (it / 5).roundToInt() * 5
                     settings.fps = fps
                 }

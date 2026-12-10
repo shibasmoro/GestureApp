@@ -118,7 +118,14 @@ class GestureEngine(
     private var pausedSince = 0L
     private var prevCenter: Pt? = null
     private var prevT = 0L
+    /** Posisi drag yang udah dihaluskan (dipakai buat gerakan layar). */
     private var dragLast: Pt? = null
+    /** Posisi drag mentah (dipakai buat keputusan lepas, biar responsif). */
+    private var dragRawLast: Pt? = null
+    /** Titik terjauh (searah geseran) yang dicapai tangan selama drag ini. */
+    private var dragRawExtreme = 0f
+    private val dragFilterX = OneEuroFilter(minCutoff = 1.5f, beta = 1.5f)
+    private val dragFilterY = OneEuroFilter(minCutoff = 1.5f, beta = 1.5f)
     private var dragLastFrameT = 0L
     private var dragLastMoveT = 0L
     private var dragBlockedUntil = 0L
@@ -210,13 +217,13 @@ class GestureEngine(
                 if (twoFinger) {
                     val dir = if (dy > 0) 1 else -1
                     if (abs(dy) >= cfg.dragStartDistance && abs(dy) > abs(dx) && !isBlocked(DragKind.VERTICAL, dir)) {
-                        startDrag(DragKind.VERTICAL, dir, abs(dy), center, t)
+                        startDrag(DragKind.VERTICAL, dir, abs(dy), lm, center, t)
                         return
                     }
                 } else if (cfg.airDrag) {
                     val dir = if (dx > 0) 1 else -1
                     if (abs(dx) >= cfg.dragStartDistance && abs(dx) > abs(dy) * 1.5f && !isBlocked(DragKind.HORIZONTAL, dir)) {
-                        startDrag(DragKind.HORIZONTAL, dir, abs(dx), center, t)
+                        startDrag(DragKind.HORIZONTAL, dir, abs(dx), lm, center, t)
                         return
                     }
                 }
@@ -418,11 +425,23 @@ class GestureEngine(
         if (t - blockedSince >= BLOCK_MAX_MS) blockedKind = null
     }
 
-    private fun startDrag(kind: DragKind, dir: Int, initialAmount: Float, center: Pt, t: Long) {
+    /**
+     * Titik yang dilacak waktu drag. Swipe 2 jari pakai ujung telunjuk (yang paling
+     * banyak gerak waktu orang swipe), geser telapak pakai tengah telapak.
+     */
+    private fun dragPoint(kind: DragKind, lm: List<Pt>, center: Pt): Pt =
+        if (kind == DragKind.VERTICAL) lm[INDEX_TIP] else center
+
+    private fun startDrag(kind: DragKind, dir: Int, initialAmount: Float, lm: List<Pt>, center: Pt, t: Long) {
         dragging = true
         dragKind = kind
         dragDir = dir
-        dragLast = center
+        val p = dragPoint(kind, lm, center)
+        dragFilterX.reset()
+        dragFilterY.reset()
+        dragLast = Pt(dragFilterX.filter(p.x, t), dragFilterY.filter(p.y, t))
+        dragRawLast = p
+        dragRawExtreme = if (kind == DragKind.VERTICAL) p.y else p.x
         dragLastFrameT = t
         dragLastMoveT = t
         dragSpeeds.clear()
@@ -433,31 +452,44 @@ class GestureEngine(
     }
 
     private fun continueDrag(frame: HandFrame, lm: List<Pt>, ar: Float, center: Pt, t: Long, cfg: EngineConfig) {
-        val last = dragLast ?: center
-        val dx = center.x - last.x
-        val dy = center.y - last.y
+        val vertical = dragKind == DragKind.VERTICAL
+        val raw = dragPoint(dragKind, lm, center)
+        val rawLast = dragRawLast ?: raw
         val dt = (t - dragLastFrameT).coerceAtLeast(1L)
-        dragLast = center
+        dragRawLast = raw
         dragLastFrameT = t
 
-        // Cuma gerak searah geseran yang dihitung. Gerak balik = "angkat jari".
-        val along = if (dragKind == DragKind.VERTICAL) dy else dx
-        val amount = max(0f, along * dragDir)
-        val speed = amount * 1000f / dt
+        // Gerak mentah → buat keputusan (kibasan, berhenti, balik arah) biar responsif
+        val rawAlong = if (vertical) raw.y - rawLast.y else raw.x - rawLast.x
+        val rawPos = if (vertical) raw.y else raw.x
+        if ((rawPos - dragRawExtreme) * dragDir > 0f) dragRawExtreme = rawPos
+        val rawAmount = max(0f, rawAlong * dragDir)
+        val speed = rawAmount * 1000f / dt
         dragSpeeds.addLast(t to speed)
         while (dragSpeeds.isNotEmpty() && t - dragSpeeds.first().first > FLICK_WINDOW_MS) dragSpeeds.removeFirst()
+        if (rawAmount >= DRAG_MOVE_EPS) dragLastMoveT = t
 
-        if (amount >= DRAG_MOVE_EPS) {
-            dragLastMoveT = t
-            emitDragMove(amount)
-        }
+        // Gerak yang dihaluskan → buat geser layar, biar getaran tangan nggak kebawa
+        val fx = dragFilterX.filter(raw.x, t)
+        val fy = dragFilterY.filter(raw.y, t)
+        val last = dragLast ?: Pt(fx, fy)
+        val fAlong = if (vertical) fy - last.y else fx - last.x
+        dragLast = Pt(fx, fy)
+        // Cuma gerak searah geseran yang dihitung. Gerak balik = "angkat jari".
+        val amount = max(0f, fAlong * dragDir)
+        if (amount >= DRAG_EMIT_EPS) emitDragMove(amount)
 
         val peak = dragSpeeds.maxOfOrNull { it.second } ?: 0f
         val flickRelease = speed < DRAG_STOP_SPEED && peak >= cfg.flickSpeed
         val stillRelease = t - dragLastMoveT >= DRAG_STILL_MS
-        val reverseRelease = along * dragDir < -DRAG_RETURN_EPS
+        val reverseRelease = rawAlong * dragDir < -DRAG_RETURN_EPS
 
         if (flickRelease || stillRelease || reverseRelease) {
+            // Filter agak ketinggalan dari tangan: kirim sisa jarak sampai titik terjauh
+            // yang dicapai tangan, biar total geseran pas (juga waktu tangan balik arah)
+            val lag = (dragRawExtreme - (if (vertical) fy else fx)) * dragDir
+            if (lag > 0f) emitDragMove(lag)
+
             val kind = dragKind
             val dir = dragDir
             endDrag()
@@ -486,6 +518,7 @@ class GestureEngine(
     private fun endDrag() {
         dragging = false
         dragLast = null
+        dragRawLast = null
         dragSpeeds.clear()
         dragListener?.onDragEnd()
     }
@@ -624,6 +657,8 @@ class GestureEngine(
         private const val DRAG_START_WINDOW_MS = 200L
         /** Gerak per frame di bawah ini dianggap getaran, diabaikan. */
         private const val DRAG_MOVE_EPS = 0.003f
+        /** Gerak (yang udah dihaluskan) di bawah ini nggak dikirim ke layar. */
+        private const val DRAG_EMIT_EPS = 0.0005f
         /** Gerak balik lebih dari ini per frame = jari diangkat. */
         private const val DRAG_RETURN_EPS = 0.012f
         /** Di bawah kecepatan ini (frame/detik) tangan dianggap berhenti. */

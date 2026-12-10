@@ -84,12 +84,15 @@ class GestureDetectionService : LifecycleService() {
     @Volatile private var paused = false
     @Volatile private var screenOn = true
     @Volatile private var useFrontCamera = true
-    @Volatile private var frameIntervalMs = 66L
+    /** Jarak antar frame yang diproses waktu ada tangan (dari setting FPS). */
+    @Volatile private var frameIntervalMs = 33L
     private var lastFrameTime = 0L
+    /** Terakhir kali tangan kelihatan; selama masih "anget", kamera diproses kencang. */
+    @Volatile private var lastHandSeenAt = 0L
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         engine.config = settings.engineConfig()
-        frameIntervalMs = 1000L / settings.fps.coerceIn(5, 30)
+        frameIntervalMs = 1000L / settings.fps.coerceIn(10, 30)
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -113,7 +116,7 @@ class GestureDetectionService : LifecycleService() {
         settings = GestureSettings(this)
         executor = ActionExecutor(this)
         cameraExecutor = Executors.newSingleThreadExecutor()
-        frameIntervalMs = 1000L / settings.fps.coerceIn(5, 30)
+        frameIntervalMs = 1000L / settings.fps.coerceIn(10, 30)
         airDrag = AirDragController(settings)
         val dragListener = object : DragListener {
             override fun onDragStart(kind: DragKind, dir: Int) { mainHandler.post { onDragStarted(kind, dir) } }
@@ -241,6 +244,7 @@ class GestureDetectionService : LifecycleService() {
             handedness = side,
         )
         engine.process(frame)
+        if (hand != null) lastHandSeenAt = SystemClock.uptimeMillis()
         DetectionState.handVisible.value = hand != null
         DetectionState.liveLabel.value = if (top == null) "-" else buildString {
             append("${top.categoryName()} (${(top.score() * 100).toInt()}%)")
@@ -303,7 +307,11 @@ class GestureDetectionService : LifecycleService() {
 
     private fun analyzeFrame(image: ImageProxy) {
         val now = SystemClock.uptimeMillis()
-        if (paused || now - lastFrameTime < frameIntervalMs) {
+        // FPS adaptif: kencang waktu ada tangan (biar gerakan mulus),
+        // pelan waktu nggak ada tangan (hemat baterai)
+        val handActive = now - lastHandSeenAt <= HAND_ACTIVE_HOLD_MS
+        val interval = if (handActive) frameIntervalMs else IDLE_FRAME_INTERVAL_MS
+        if (paused || now - lastFrameTime < interval) {
             image.close()
             return
         }
@@ -442,6 +450,8 @@ class GestureDetectionService : LifecycleService() {
         private const val CHANNEL_ID = "gesture_detection"
         private const val NOTIFICATION_ID = 1001
         private const val MODEL_ASSET = "gesture_recognizer.task"
+        private const val IDLE_FRAME_INTERVAL_MS = 125L
+        private const val HAND_ACTIVE_HOLD_MS = 1500L
 
         const val ACTION_START = "id.gesturetab.START"
         const val ACTION_STOP = "id.gesturetab.STOP"

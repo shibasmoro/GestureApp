@@ -85,6 +85,7 @@ Arah gerak udah di-mirror kayak cermin: tangan lu gerak ke kanan = "jari" di lay
 - **Mau ganti arah?** Diamin tangan sebentar (±0,1 detik), baru swipe ke arah sebaliknya.
 - Gerak pelan = scroll pelan ngikutin; kibas cepat = konten meluncur (fling) dengan momentum sesuai kecepatan tangan.
 - Kalau kamera nge-blur waktu tangan gerak cepat, pose ✌️ tetap "diingat" ±0,35 detik biar scroll-nya nggak putus.
+- **Kenapa mulus:** (1) yang dilacak ujung telunjuk, bagian yang paling banyak gerak waktu swipe; (2) posisinya dihaluskan *One Euro Filter* biar getaran tangan nggak kebawa; (3) jari virtual "ngejar" posisi tangan pakai gerak pegas tiap 24 ms, jadi nggak patah-patah walau kamera cuma 30 fps; (4) kamera diproses 30 fps waktu ada tangan, turun ke 8 fps waktu nggak ada tangan biar hemat baterai.
 
 ### 🖐️ Telapak geser kiri/kanan
 Layar ngikutin tangan kayak ada jari nempel: gerak pelan = geser pelan, kibas lalu berhenti = fling, tangan diam ±0,25 detik atau keluar frame = jari diangkat, mentok tepi = diangkat lalu ditaruh lagi di tengah.
@@ -108,7 +109,7 @@ Back, Home, Recent apps, Buka notifikasi, Quick Settings, Scroll atas/bawah, Hal
 | Lama tahan pose | Makin lama, makin jarang salah kepicu, tapi kerasa lebih lambat |
 | Jeda antar gesture | Cooldown biar nggak dobel |
 | Jarak swipe | Makin kecil, makin sensitif (tapi gampang kepicu nggak sengaja) |
-| FPS (Frames Per Second) | 10–15 udah cukup; 30 lebih responsif tapi boros baterai |
+| FPS (Frames Per Second) waktu ada tangan | Default 30 biar mulus; tanpa tangan otomatis turun ke 8 fps |
 | Ulangi aksi kalau ditahan | Enak buat volume: tahan 👍 → volume naik terus |
 
 ---
@@ -183,5 +184,5 @@ Kamera depan (CameraX, 640x480, ~15 fps)
 | Arah scroll kebalik | Nyalain "Balik arah geser" |
 | Swipe balik ke arah sebaliknya nggak kebaca | Diamin tangan sebentar dulu sebelum ganti arah |
 | Klik pointer nggak kepicu | Cek angka "jempol-tengah" di status app, rapetin ujung jempol ke ujung jari tengah |
-| Kursor goyang | Mundurin tangan dikit, tambah cahaya, naikin FPS ke 25–30 |
+| Kursor/scroll goyang atau patah-patah | Tambah cahaya dari depan (di ruangan redup kamera otomatis turun FPS), pastiin FPS 30 |
 | Pose telat kepicu | Turunin "Lama tahan pose" |

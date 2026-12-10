@@ -49,11 +49,13 @@ class DragRec(private val clock: () -> Long) : DragListener {
     val dirs = mutableListOf<Int>()
     var sumX = 0f
     var sumY = 0f
+    val stepsY = mutableListOf<Float>()
     var startT = -1L
     var endT = -1L
     override fun onDragStart(kind: DragKind, dir: Int) { events += "start"; kinds += kind; dirs += dir; startT = clock() }
     override fun onDragMove(dx: Float, dy: Float) {
         sumX += dx; sumY += dy
+        if (dy != 0f) stepsY += dy
         if (events.lastOrNull() != "move") events += "move"
     }
     override fun onDragEnd() { events += "end"; endT = clock() }
@@ -417,5 +419,41 @@ class GestureEngineTest {
         s.frames(600, "Victory") { peace(0.5f, 0.5f) }
         assertEquals(listOf(DragKind.VERTICAL), s.drag.kinds)
         assertTrue("nggak masuk pointer ${s.pointer.events}", s.pointer.events.isEmpty())
+    }
+
+    // ----------------------------------------------------------- kehalusan
+
+    @Test
+    fun `Tangan gemetar  geseran layar lebih halus tapi jaraknya tetap pas`() {
+        val s = Sim()
+        val noise = floatArrayOf(0.008f, -0.008f, 0.006f, -0.007f, 0.009f, -0.006f)
+        s.frames(400, "Victory") { peace(0.5f, 0.8f) }
+        var i = 0
+        val rawSteps = mutableListOf<Float>()
+        var prev = 0.8f
+        s.frames(800, "Victory") { dt ->
+            val y = 0.8f - 0.35f * dt / 800f + noise[i++ % noise.size]
+            rawSteps += (y - prev); prev = y
+            peace(0.5f, y)
+        }
+        s.frames(800, "Victory") { peace(0.5f, 0.45f) }
+        fun stdev(v: List<Float>): Float {
+            val m = v.average().toFloat()
+            return kotlin.math.sqrt(v.map { (it - m) * (it - m) }.average().toFloat())
+        }
+        val rawSd = stdev(rawSteps.drop(4))
+        val outSd = stdev(s.drag.stepsY)
+        assertTrue("lebih halus: raw $rawSd vs layar $outSd", outSd < rawSd * 0.97f)
+        assertTrue("jarak total ${s.drag.sumY}", s.drag.sumY in -0.40f..-0.28f)
+        assertEquals("satu geseran doang", 1, s.drag.kinds.size)
+    }
+
+    @Test
+    fun `Kibasan cepat  jarak total tetap ke-kirim walau filter ketinggalan`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.8f) }
+        s.frames(200, "Victory") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 200f) }
+        s.frames(600, "Victory") { peace(0.5f, 0.5f) }
+        assertTrue("sumY ${s.drag.sumY}", s.drag.sumY in -0.33f..-0.25f)
     }
 }

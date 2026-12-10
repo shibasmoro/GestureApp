@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import id.gesturetab.settings.GestureSettings
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 
 /**
@@ -19,8 +20,10 @@ import kotlin.math.hypot
  * kelihatannya ada satu jari nempel di layar dan geser ngikutin tangan lu.
  *
  * Biar kerasa natural kayak swipe beneran:
- * - Durasi tiap potongan ngikutin jarak antar frame kamera, jadi jarinya gerak
- *   terus tanpa jeda "geser-diam-geser-diam".
+ * - Jari virtual nggak lompat ke posisi tangan tiap frame kamera, tapi "ngejar"
+ *   posisi itu pakai gerak pegas (exponential smoothing) dengan potongan tetap
+ *   24 ms. Hasilnya kecepatan berubah mulus, nggak patah-patah walau kamera
+ *   cuma ngirim posisi 20-30x per detik.
  * - Waktu dilepas, potongan terakhir nerusin kecepatan tangan barusan, jadi app
  *   ngitung kecepatan yang bener dan kontennya meluncur (fling) secara alami.
  *   Kalau tangan udah pelan/berhenti, jari diangkat diam (nggak ada fling).
@@ -54,9 +57,6 @@ class AirDragController(private val settings: GestureSettings) {
 
     /** Riwayat target (waktu, x, y) buat ngitung kecepatan tangan. */
     private val trail = ArrayDeque<Triple<Long, Float, Float>>()
-    /** Rata-rata jarak antar update dari kamera (ms). */
-    private var frameIntervalMs = 50f
-    private var lastMoveAt = 0L
 
     private val callback = object : AccessibilityService.GestureResultCallback() {
         override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -87,7 +87,6 @@ class AirDragController(private val settings: GestureSettings) {
         invert = settings.dragInvert
         wanted = true
         trail.clear()
-        lastMoveAt = 0L
         if (!strokeActive && !inFlight) needPlacement = true
         return true
     }
@@ -95,11 +94,6 @@ class AirDragController(private val settings: GestureSettings) {
     fun move(dxNorm: Float, dyNorm: Float) {
         if (!wanted || w == 0) return
         val now = SystemClock.uptimeMillis()
-        if (lastMoveAt != 0L) {
-            val gap = (now - lastMoveAt).toFloat().coerceIn(15f, 120f)
-            frameIntervalMs = frameIntervalMs * 0.7f + gap * 0.3f
-        }
-        lastMoveAt = now
 
         val sign = if (invert) -1f else 1f
         val dx = dxNorm * w * gain * sign
@@ -152,8 +146,6 @@ class AirDragController(private val settings: GestureSettings) {
 
     // ------------------------------------------------------------------------
 
-    private fun segmentMs(): Long = (frameIntervalMs - 8f).coerceIn(25f, 70f).toLong()
-
     /** Kecepatan tangan barusan dalam px/ms. 0 kalau tangan udah lama nggak gerak. */
     private fun recentVelocity(): Pair<Float, Float> {
         val now = SystemClock.uptimeMillis()
@@ -179,24 +171,35 @@ class AirDragController(private val settings: GestureSettings) {
             return
         }
         if (!wanted) return
-        if (abs(tx - cx) < 1f && abs(ty - cy) < 1f) return
+        if (abs(tx - cx) < 0.5f && abs(ty - cy) < 0.5f) return
         dispatch(svc, lift = false)
     }
 
     private fun dispatch(svc: GestureActionService, lift: Boolean) {
-        val dur = segmentMs()
-        var ex = tx
-        var ey = ty
+        val dur = SEGMENT_MS
+        var ex: Float
+        var ey: Float
         if (lift) {
             // Lanjutin gerakan sesuai kecepatan tangan biar app lihat "jari" masih
             // gerak waktu diangkat → fling natural. Tangan udah pelan → angkat diam.
             val (vx, vy) = recentVelocity()
             if (hypot(vx, vy) * 1000f >= MIN_FLING_PX_PER_S) {
-                ex = (cx + vx * dur).coerceIn(w * MARGIN, w * (1 - MARGIN))
-                ey = (cy + vy * dur).coerceIn(h * MARGIN, h * (1 - MARGIN))
+                ex = (tx + vx * dur).coerceIn(w * MARGIN, w * (1 - MARGIN))
+                ey = (ty + vy * dur).coerceIn(h * MARGIN, h * (1 - MARGIN))
             } else {
-                ex = cx
-                ey = cy
+                ex = tx
+                ey = ty
+            }
+        } else {
+            // Pegas: tiap potongan nutup sebagian sisa jarak ke target
+            val rx = tx - cx
+            val ry = ty - cy
+            if (hypot(rx, ry) < 2f) {
+                ex = tx
+                ey = ty
+            } else {
+                ex = cx + rx * FOLLOW_ALPHA
+                ey = cy + ry * FOLLOW_ALPHA
             }
         }
         // Path wajib punya panjang > 0 dan koordinat nggak boleh negatif
@@ -263,6 +266,11 @@ class AirDragController(private val settings: GestureSettings) {
 
     companion object {
         private const val TAG = "AirDrag"
+        /** Durasi tiap potongan gerak jari virtual. */
+        private const val SEGMENT_MS = 24L
+        /** Konstanta waktu pegas: makin kecil makin nempel ke tangan, makin gede makin halus. */
+        private const val FOLLOW_TAU_MS = 40f
+        private val FOLLOW_ALPHA = (1.0 - exp(-SEGMENT_MS / FOLLOW_TAU_MS.toDouble())).toFloat()
         private const val MARGIN = 0.06f
         private const val VELOCITY_WINDOW_MS = 120L
         /** Kalau update terakhir lebih lama dari ini, tangan dianggap udah berhenti. */

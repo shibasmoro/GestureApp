@@ -58,10 +58,10 @@ class GestureSettings(context: Context) {
         get() = prefs.getBoolean("vibrate", false)
         set(v) = prefs.edit().putBoolean("vibrate", v).apply()
 
-    /** FPS pemrosesan kamera. Lebih rendah = lebih hemat baterai. */
+    /** FPS pemrosesan kamera waktu ada tangan. Tanpa tangan otomatis turun ke 8 fps. */
     var fps: Int
-        get() = prefs.getInt("fps", 20)
-        set(v) = prefs.edit().putInt("fps", v).apply()
+        get() = prefs.getInt("fps_active", 30)
+        set(v) = prefs.edit().putInt("fps_active", v).apply()
 
     /** Telapak geser kiri/kanan: layar ngikutin tangan real-time. */
     var airDrag: Boolean

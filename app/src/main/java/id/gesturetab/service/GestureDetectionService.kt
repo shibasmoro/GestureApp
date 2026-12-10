@@ -116,7 +116,7 @@ class GestureDetectionService : LifecycleService() {
         frameIntervalMs = 1000L / settings.fps.coerceIn(5, 30)
         airDrag = AirDragController(settings)
         val dragListener = object : DragListener {
-            override fun onDragStart(kind: DragKind) { mainHandler.post { onDragStarted(kind) } }
+            override fun onDragStart(kind: DragKind, dir: Int) { mainHandler.post { onDragStarted(kind, dir) } }
             override fun onDragMove(dx: Float, dy: Float) { mainHandler.post { airDrag.move(dx, dy) } }
             override fun onDragEnd() { mainHandler.post { airDrag.end() } }
         }
@@ -244,9 +244,10 @@ class GestureDetectionService : LifecycleService() {
         DetectionState.handVisible.value = hand != null
         DetectionState.liveLabel.value = if (top == null) "-" else buildString {
             append("${top.categoryName()} (${(top.score() * 100).toInt()}%)")
+            // Frame di-mirror sebelum masuk model, jadi label kanan/kiri MediaPipe kebalik
             when (side) {
-                "Right" -> append(" · tangan kanan")
-                "Left" -> append(" · tangan kiri")
+                "Left" -> append(" · tangan kanan")
+                "Right" -> append(" · tangan kiri")
             }
             val thumb = engine.lastThumbRatio
             if (engine.isPointerActive && thumb >= 0f) append(" · jempol-tengah ${"%.2f".format(thumb)}")
@@ -350,11 +351,10 @@ class GestureDetectionService : LifecycleService() {
         }
     }
 
-    private fun onDragStarted(kind: DragKind) {
+    private fun onDragStarted(kind: DragKind, dir: Int) {
         DetectionState.lastEvent.value = when (kind) {
-            DragKind.HORIZONTAL -> "🖐️ Geser kiri/kanan"
-            DragKind.SCROLL_UP -> "✌️ Scroll ke atas (tangan kanan)"
-            DragKind.SCROLL_DOWN -> "✌️ Scroll ke bawah (tangan kiri)"
+            DragKind.HORIZONTAL -> if (dir > 0) "🖐️ Geser ke kanan" else "🖐️ Geser ke kiri"
+            DragKind.VERTICAL -> if (dir > 0) "✌️ Swipe ke bawah" else "✌️ Swipe ke atas"
         }
         if (!airDrag.start()) warnAccessibility()
     }

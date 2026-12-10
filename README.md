@@ -78,14 +78,13 @@ Vendor ini suka agresif bunuh app background. Tambahan setting:
 
 Arah gerak udah di-mirror kayak cermin: tangan lu gerak ke kanan = "jari" di layar geser ke kanan.
 
-### ✌️ Scroll 2 jari
-- Angkat 2 jari (peace), gerakin **ke atas** kayak swipe.
-- **Tangan kanan = scroll ke atas**, **tangan kiri = scroll ke bawah**.
-- Tangan turun buat ngulang nggak dihitung (kayak ngangkat jari dari layar), jadi bisa swipe-swipe-swipe.
+### ✌️ Swipe 2 jari atas/bawah
+- Angkat **telunjuk + jari tengah**, terus swipe **ke atas atau ke bawah**, persis kayak swipe di layar HP. Tangan kanan atau kiri sama aja.
+- Jari virtual ngikutin arah tangan: tangan naik = konten naik (lihat yang di bawah), tangan turun = konten turun.
+- **Tangan balik ke posisi awal nggak dihitung** (kayak ngangkat jari dari layar), jadi bisa swipe berulang ke arah yang sama.
+- **Mau ganti arah?** Diamin tangan sebentar (±0,1 detik), baru swipe ke arah sebaliknya.
 - Gerak pelan = scroll pelan ngikutin; kibas cepat = konten meluncur (fling) dengan momentum sesuai kecepatan tangan.
-- Jari virtual mulai dari sisi yang berlawanan sama arah gerak, jadi satu kibasan bisa scroll jauh tanpa mentok.
 - Kalau kamera nge-blur waktu tangan gerak cepat, pose ✌️ tetap "diingat" ±0,35 detik biar scroll-nya nggak putus.
-- Kalau arahnya kebalik, nyalain **Tukar kanan/kiri**.
 
 ### 🖐️ Telapak geser kiri/kanan
 Layar ngikutin tangan kayak ada jari nempel: gerak pelan = geser pelan, kibas lalu berhenti = fling, tangan diam ±0,25 detik atau keluar frame = jari diangkat, mentok tepi = diangkat lalu ditaruh lagi di tengah.
@@ -95,7 +94,7 @@ Layar ngikutin tangan kayak ada jari nempel: gerak pelan = geser pelan, kibas la
 - **Klik:** telunjuk tetap nunjuk, **temuin ujung jempol sama ujung jari tengah**, lalu pisahin. Kursor kedip hijau = klik.
 - Biar akurat: kursor dihaluskan pakai *One Euro Filter* (anti goyang tapi tetap responsif), dan posisi klik diambil dari ~0,12 detik sebelum jari ketemu, jadi gerakan jari nggak bikin klik meleset.
 - **Area gerak telunjuk**: kecilin kalau capek harus gerak lebar, gedein kalau kursor terlalu sensitif.
-- Kalau klik susah kebaca, liat angka "jempol-tengah" di status app: harus turun di bawah **0.25** pas jempol ketemu jari tengah dan naik di atas **0.42** pas dipisah. Kirim angkanya ke gue buat dikalibrasi.
+- Batas klik udah dikalibrasi ke tangan lu: angka "jempol-tengah" di status app **di bawah 0.11 = nempel**, **di atas 0.14 = lepas**.
 
 ### Aksi yang bisa dipilih
 Back, Home, Recent apps, Buka notifikasi, Quick Settings, Scroll atas/bawah, Halaman berikut/sebelumnya, Tap tengah layar, Play/Pause, Next/Prev track, Volume naik/turun, Mute, Screenshot (Android 9+), Kunci layar (Android 9+), Senter, **Buka aplikasi apa aja**.
@@ -181,7 +180,8 @@ Kamera depan (CameraX, 640x480, ~15 fps)
 | "Gagal mulai service kamera" | Buka app dulu, baru tekan Mulai (Android 14+ wajib dari foreground) |
 | Swipe sering kepicu nggak sengaja | Naikin "Jarak swipe" (mode klasik) |
 | Swipe beneran kerasa kebanyakan/kurang jauh | Atur slider "Jarak geser" |
-| Scroll kanan/kiri kebalik | Nyalain "Tukar kanan/kiri" |
+| Arah scroll kebalik | Nyalain "Balik arah geser" |
+| Swipe balik ke arah sebaliknya nggak kebaca | Diamin tangan sebentar dulu sebelum ganti arah |
 | Klik pointer nggak kepicu | Cek angka "jempol-tengah" di status app, rapetin ujung jempol ke ujung jari tengah |
 | Kursor goyang | Mundurin tangan dikit, tambah cahaya, naikin FPS ke 25–30 |
 | Pose telat kepicu | Turunin "Lama tahan pose" |

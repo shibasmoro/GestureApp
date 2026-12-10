@@ -41,10 +41,8 @@ data class EngineConfig(
     // ---- Gerakan "beneran" (layar ngikutin tangan) ----
     /** Telapak digeser kiri/kanan → layar ikut geser kiri/kanan. */
     val airDrag: Boolean = true,
-    /** ✌️ 2 jari digerakin ke atas: tangan kanan = scroll atas, kiri = scroll bawah. */
+    /** ✌️ 2 jari (telunjuk + tengah) digerakin atas/bawah = scroll, layar ngikutin jari. */
     val twoFingerScroll: Boolean = true,
-    /** Tukar kanan/kiri kalau deteksi tangan kebalik. */
-    val swapHands: Boolean = false,
     /** Tangan harus gerak sejauh ini (fraksi frame) dalam ~200 ms biar drag mulai. */
     val dragStartDistance: Float = 0.05f,
     /** Kecepatan puncak (frame/detik) yang dianggap "kibasan" → lepas langsung biar fling. */
@@ -57,11 +55,12 @@ data class EngineConfig(
     val pointerArea: Float = 0.7f,
 )
 
-enum class DragKind { HORIZONTAL, SCROLL_UP, SCROLL_DOWN }
+enum class DragKind { HORIZONTAL, VERTICAL }
 
 /** Callback gerakan "beneran". dx/dy = berapa jauh jari virtual harus geser (fraksi layar, sebelum dikali gain). */
 interface DragListener {
-    fun onDragStart(kind: DragKind)
+    /** dir: +1 = kanan/bawah, -1 = kiri/atas (arah gerak tangan di frame yang udah di-mirror). */
+    fun onDragStart(kind: DragKind, dir: Int)
     fun onDragMove(dx: Float, dy: Float)
     fun onDragEnd()
 }
@@ -109,6 +108,16 @@ class GestureEngine(
     // state drag
     private var dragging = false
     private var dragKind = DragKind.HORIZONTAL
+    private var dragDir = 1
+
+    // Setelah satu geseran dilepas, gerak balik ke arah sebaliknya diblok sampai
+    // tangan berhenti sebentar (kayak ngangkat jari dari layar sebelum swipe lagi).
+    private var blockedKind: DragKind? = null
+    private var blockedDir = 0
+    private var blockedSince = 0L
+    private var pausedSince = 0L
+    private var prevCenter: Pt? = null
+    private var prevT = 0L
     private var dragLast: Pt? = null
     private var dragLastFrameT = 0L
     private var dragLastMoveT = 0L
@@ -148,6 +157,8 @@ class GestureEngine(
         pinchActive = false
         pinchSince = 0L
         lastTwoFingerT = 0L
+        blockedKind = null
+        prevCenter = null
     }
 
     @Synchronized
@@ -164,6 +175,7 @@ class GestureEngine(
 
         val center = palmCenter(lm)
         if (cfg.twoFingerScroll && isTwoFingerPose(frame, lm, ar)) lastTwoFingerT = t
+        updateReverseBlock(center, t)
         history.addLast(Sample(t, center.x, center.y))
         while (history.isNotEmpty() && t - history.first().t > cfg.swipeWindowMs) history.removeFirst()
 
@@ -196,14 +208,15 @@ class GestureEngine(
                 val twoFinger = cfg.twoFingerScroll && lastTwoFingerT > 0L &&
                     t - lastTwoFingerT <= TWO_FINGER_MEMORY_MS
                 if (twoFinger) {
-                    val up = -dy
-                    if (up >= cfg.dragStartDistance && up > abs(dx)) {
-                        startDrag(scrollKind(frame, cfg), dx, dy, center, t)
+                    val dir = if (dy > 0) 1 else -1
+                    if (abs(dy) >= cfg.dragStartDistance && abs(dy) > abs(dx) && !isBlocked(DragKind.VERTICAL, dir)) {
+                        startDrag(DragKind.VERTICAL, dir, abs(dy), center, t)
                         return
                     }
                 } else if (cfg.airDrag) {
-                    if (abs(dx) >= cfg.dragStartDistance && abs(dx) > abs(dy) * 1.5f) {
-                        startDrag(DragKind.HORIZONTAL, dx, dy, center, t)
+                    val dir = if (dx > 0) 1 else -1
+                    if (abs(dx) >= cfg.dragStartDistance && abs(dx) > abs(dy) * 1.5f && !isBlocked(DragKind.HORIZONTAL, dir)) {
+                        startDrag(DragKind.HORIZONTAL, dir, abs(dx), center, t)
                         return
                     }
                 }
@@ -384,24 +397,39 @@ class GestureEngine(
 
     private fun dragAllowed(kind: DragKind, cfg: EngineConfig) = when (kind) {
         DragKind.HORIZONTAL -> cfg.airDrag
-        DragKind.SCROLL_UP, DragKind.SCROLL_DOWN -> cfg.twoFingerScroll
+        DragKind.VERTICAL -> cfg.twoFingerScroll
     }
 
-    private fun scrollKind(frame: HandFrame, cfg: EngineConfig): DragKind {
-        val right = (frame.handedness != "Left") xor cfg.swapHands
-        return if (right) DragKind.SCROLL_UP else DragKind.SCROLL_DOWN
+    private fun isBlocked(kind: DragKind, dir: Int) = blockedKind == kind && blockedDir == dir
+
+    private fun updateReverseBlock(center: Pt, t: Long) {
+        val prev = prevCenter
+        val dt = (t - prevT).coerceAtLeast(1L)
+        prevCenter = center
+        prevT = t
+        if (blockedKind == null || prev == null) return
+        val speed = hypot(center.x - prev.x, center.y - prev.y) * 1000f / dt
+        if (speed < PAUSE_SPEED) {
+            if (pausedSince == 0L) pausedSince = t
+            if (t - pausedSince >= PAUSE_MS) blockedKind = null
+        } else {
+            pausedSince = 0L
+        }
+        if (t - blockedSince >= BLOCK_MAX_MS) blockedKind = null
     }
 
-    private fun startDrag(kind: DragKind, dx: Float, dy: Float, center: Pt, t: Long) {
+    private fun startDrag(kind: DragKind, dir: Int, initialAmount: Float, center: Pt, t: Long) {
         dragging = true
         dragKind = kind
+        dragDir = dir
         dragLast = center
         dragLastFrameT = t
         dragLastMoveT = t
         dragSpeeds.clear()
+        blockedKind = null
         resetCandidate()
-        dragListener?.onDragStart(kind)
-        emitDragMove(dx, dy)
+        dragListener?.onDragStart(kind, dir)
+        emitDragMove(initialAmount)
     }
 
     private fun continueDrag(frame: HandFrame, lm: List<Pt>, ar: Float, center: Pt, t: Long, cfg: EngineConfig) {
@@ -412,42 +440,47 @@ class GestureEngine(
         dragLast = center
         dragLastFrameT = t
 
-        val isScroll = dragKind != DragKind.HORIZONTAL
-        // Scroll 2 jari cuma ngitung gerak ke atas. Tangan turun = "angkat jari" (clutch).
-        val amount = if (isScroll) max(0f, -dy) else abs(dx)
+        // Cuma gerak searah geseran yang dihitung. Gerak balik = "angkat jari".
+        val along = if (dragKind == DragKind.VERTICAL) dy else dx
+        val amount = max(0f, along * dragDir)
         val speed = amount * 1000f / dt
         dragSpeeds.addLast(t to speed)
         while (dragSpeeds.isNotEmpty() && t - dragSpeeds.first().first > FLICK_WINDOW_MS) dragSpeeds.removeFirst()
 
         if (amount >= DRAG_MOVE_EPS) {
             dragLastMoveT = t
-            emitDragMove(dx, dy)
+            emitDragMove(amount)
         }
 
         val peak = dragSpeeds.maxOfOrNull { it.second } ?: 0f
         val flickRelease = speed < DRAG_STOP_SPEED && peak >= cfg.flickSpeed
         val stillRelease = t - dragLastMoveT >= DRAG_STILL_MS
-        val returnRelease = isScroll && dy > DRAG_RETURN_EPS
+        val reverseRelease = along * dragDir < -DRAG_RETURN_EPS
 
-        if (flickRelease || stillRelease || returnRelease) {
+        if (flickRelease || stillRelease || reverseRelease) {
+            val kind = dragKind
+            val dir = dragDir
             endDrag()
             history.clear()
             resetCandidate()
             lastFiredStatic = classifyStatic(frame, lm, ar, cfg)
             releaseSince = 0L
             dragBlockedUntil = t + DRAG_COOLDOWN_MS
+            // Tangan biasanya balik ke posisi awal abis swipe: jangan dianggap swipe kebalikannya
+            blockedKind = kind
+            blockedDir = -dir
+            blockedSince = t
+            pausedSince = 0L
         }
     }
 
-    private fun emitDragMove(dx: Float, dy: Float) {
-        val (mx, my) = when (dragKind) {
-            DragKind.HORIZONTAL -> dx to 0f
-            // Kanan: tangan naik → jari virtual turun → konten turun = scroll ke atas
-            DragKind.SCROLL_UP -> 0f to max(0f, -dy)
-            // Kiri: tangan naik → jari virtual naik → konten naik = scroll ke bawah
-            DragKind.SCROLL_DOWN -> 0f to -max(0f, -dy)
+    private fun emitDragMove(amount: Float) {
+        if (amount <= 0f) return
+        // Jari virtual ngikutin arah tangan, persis kayak jari di layar
+        when (dragKind) {
+            DragKind.HORIZONTAL -> dragListener?.onDragMove(dragDir * amount, 0f)
+            DragKind.VERTICAL -> dragListener?.onDragMove(0f, dragDir * amount)
         }
-        if (mx != 0f || my != 0f) dragListener?.onDragMove(mx, my)
     }
 
     private fun endDrag() {
@@ -513,8 +546,11 @@ class GestureEngine(
     }
 
     private fun isPointerPose(frame: HandFrame, lm: List<Pt>, ar: Float): Boolean {
-        if (frame.label == "Pointing_Up" && frame.score >= 0.5f) return true
-        return isFingerExtended(lm, INDEX_MCP, ar) && !isFingerExtended(lm, MIDDLE_MCP, ar) &&
+        // Label "Pointing_Up" cuma bantu buat telunjuk; jari tengah tetap dicek pakai bentuk,
+        // soalnya 2 jari yang rapat sering kebaca model sebagai Pointing_Up.
+        val index = isFingerExtended(lm, INDEX_MCP, ar) ||
+            (frame.label == "Pointing_Up" && frame.score >= 0.5f)
+        return index && !isFingerExtended(lm, MIDDLE_MCP, ar) &&
             !isFingerExtended(lm, RING_MCP, ar) && !isFingerExtended(lm, PINKY_MCP, ar)
     }
 
@@ -588,21 +624,28 @@ class GestureEngine(
         private const val DRAG_START_WINDOW_MS = 200L
         /** Gerak per frame di bawah ini dianggap getaran, diabaikan. */
         private const val DRAG_MOVE_EPS = 0.003f
-        /** Scroll 2 jari: tangan turun lebih dari ini per frame = jari diangkat. */
+        /** Gerak balik lebih dari ini per frame = jari diangkat. */
         private const val DRAG_RETURN_EPS = 0.012f
         /** Di bawah kecepatan ini (frame/detik) tangan dianggap berhenti. */
         private const val DRAG_STOP_SPEED = 0.15f
         private const val DRAG_STILL_MS = 250L
         private const val FLICK_WINDOW_MS = 200L
         private const val DRAG_COOLDOWN_MS = 250L
+        /** Tangan dianggap "berhenti" (blok gerak balik dibuka) di bawah kecepatan ini. */
+        private const val PAUSE_SPEED = 0.25f
+        private const val PAUSE_MS = 120L
+        private const val BLOCK_MAX_MS = 700L
 
         private const val POINTER_ARM_MS = 200L
         private const val POINTER_EXIT_MS = 300L
         /** Titik tengah vertikal area gerak telunjuk (tangan biasanya agak di atas tengah frame). */
         private const val POINTER_CENTER_Y = 0.42f
-        /** Jempol ketemu jari tengah kalau rasio < ini, lepas kalau > THUMB_OPEN. */
-        private const val THUMB_CLOSE = 0.25f
-        private const val THUMB_OPEN = 0.42f
+        /**
+         * Jempol ketemu jari tengah kalau rasio < ini, lepas kalau > THUMB_OPEN.
+         * Dikalibrasi dari tangan user: nempel 0.05–0.10, lepas 0.15–0.26.
+         */
+        private const val THUMB_CLOSE = 0.11f
+        private const val THUMB_OPEN = 0.14f
         private const val TWO_FINGER_MEMORY_MS = 350L
         private const val CLICK_LOOKBACK_MS = 120L
         private const val CLICK_DEBOUNCE_MS = 350L

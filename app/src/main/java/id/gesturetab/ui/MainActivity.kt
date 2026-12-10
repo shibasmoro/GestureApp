@@ -265,20 +265,17 @@ private fun MainScreen() {
                     Text("Butuh Accessibility aktif", color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
-                SwitchRow("✌️ Scroll 2 jari: gerak ke atas, kanan = scroll atas, kiri = scroll bawah", twoFingerScroll) {
+                SwitchRow("✌️ Swipe 2 jari atas/bawah (layar ngikutin jari)", twoFingerScroll) {
                     twoFingerScroll = it; settings.twoFingerScroll = it
                 }
                 if (twoFingerScroll) {
                     Text(
-                        "Angkat 2 jari (peace), terus gerakin ke atas kayak swipe. Tangan turun buat ngulang " +
-                            "nggak dihitung, jadi bisa swipe-swipe-swipe. Kibas cepat = konten meluncur.",
+                        "Angkat telunjuk + jari tengah, terus swipe ke atas atau ke bawah kayak di layar HP. " +
+                            "Tangan balik ke posisi awal nggak dihitung, jadi bisa swipe berulang. " +
+                            "Mau ganti arah? Diamin tangan sebentar, baru swipe ke arah sebaliknya.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    var swap by remember { mutableStateOf(settings.swapHands) }
-                    SwitchRow("Tukar kanan/kiri (kalau arahnya kebalik)", swap) {
-                        swap = it; settings.swapHands = it
-                    }
                 }
                 SwitchRow("🖐️ Telapak geser kiri/kanan = swipe halaman beneran", airDrag) {
                     airDrag = it; settings.airDrag = it

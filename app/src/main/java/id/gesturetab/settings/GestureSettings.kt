@@ -77,16 +77,12 @@ class GestureSettings(context: Context) {
         get() = prefs.getBoolean("drag_invert", false)
         set(v) = prefs.edit().putBoolean("drag_invert", v).apply()
 
-    /** ✌️ 2 jari naik: kanan = scroll atas, kiri = scroll bawah. */
+    /** ✌️ 2 jari gerak atas/bawah = scroll, layar ngikutin jari. */
     var twoFingerScroll: Boolean
         get() = prefs.getBoolean("two_finger_scroll", true)
         set(v) = prefs.edit().putBoolean("two_finger_scroll", v).apply()
 
-    var swapHands: Boolean
-        get() = prefs.getBoolean("swap_hands", false)
-        set(v) = prefs.edit().putBoolean("swap_hands", v).apply()
-
-    /** ☝️ telunjuk = kursor, tekan jempol = klik. */
+    /** ☝️ telunjuk = kursor, jempol ketemu jari tengah = klik. */
     var pointerMode: Boolean
         get() = prefs.getBoolean("pointer_mode", true)
         set(v) = prefs.edit().putBoolean("pointer_mode", v).apply()
@@ -103,7 +99,6 @@ class GestureSettings(context: Context) {
         repeatWhileHeld = repeatWhileHeld,
         airDrag = airDrag,
         twoFingerScroll = twoFingerScroll,
-        swapHands = swapHands,
         pointerMode = pointerMode,
         pointerArea = pointerArea,
     )

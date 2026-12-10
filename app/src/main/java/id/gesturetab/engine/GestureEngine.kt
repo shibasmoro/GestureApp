@@ -124,6 +124,9 @@ class GestureEngine(
     private var dragRawLast: Pt? = null
     /** Titik terjauh (searah geseran) yang dicapai tangan selama drag ini. */
     private var dragRawExtreme = 0f
+    /** Total jarak yang udah dikirim di geseran ini (buat bedain swipe beneran vs ancang-ancang). */
+    private var dragTotal = 0f
+    private var dragStartT = 0L
     private val dragFilterX = OneEuroFilter(minCutoff = 1.5f, beta = 1.5f)
     private val dragFilterY = OneEuroFilter(minCutoff = 1.5f, beta = 1.5f)
     private var dragLastFrameT = 0L
@@ -216,14 +219,18 @@ class GestureEngine(
                     t - lastTwoFingerT <= TWO_FINGER_MEMORY_MS
                 if (twoFinger) {
                     val dir = if (dy > 0) 1 else -1
-                    if (abs(dy) >= cfg.dragStartDistance && abs(dy) > abs(dx) && !isBlocked(DragKind.VERTICAL, dir)) {
-                        startDrag(DragKind.VERTICAL, dir, abs(dy), lm, center, t)
+                    if (abs(dy) >= cfg.dragStartDistance && abs(dy) > abs(dx) && !isBlocked(DragKind.VERTICAL, dir) &&
+                        consistentMotion(vertical = true, dir = dir, t = t)
+                    ) {
+                        startDrag(DragKind.VERTICAL, dir, abs(dy), abs(dy) * 1000f / (t - ref.t).coerceAtLeast(1L), lm, center, t)
                         return
                     }
                 } else if (cfg.airDrag) {
                     val dir = if (dx > 0) 1 else -1
-                    if (abs(dx) >= cfg.dragStartDistance && abs(dx) > abs(dy) * 1.5f && !isBlocked(DragKind.HORIZONTAL, dir)) {
-                        startDrag(DragKind.HORIZONTAL, dir, abs(dx), lm, center, t)
+                    if (abs(dx) >= cfg.dragStartDistance && abs(dx) > abs(dy) * 1.5f && !isBlocked(DragKind.HORIZONTAL, dir) &&
+                        consistentMotion(vertical = false, dir = dir, t = t)
+                    ) {
+                        startDrag(DragKind.HORIZONTAL, dir, abs(dx), abs(dx) * 1000f / (t - ref.t).coerceAtLeast(1L), lm, center, t)
                         return
                     }
                 }
@@ -409,6 +416,21 @@ class GestureEngine(
 
     private fun isBlocked(kind: DragKind, dir: Int) = blockedKind == kind && blockedDir == dir
 
+    /**
+     * Gerakan beneran = beberapa frame berturut-turut gerak searah. Ini nyaring
+     * "loncatan" titik tangan 1 frame dari model dan getaran waktu tangan ngatur pose.
+     */
+    private fun consistentMotion(vertical: Boolean, dir: Int, t: Long): Boolean {
+        val recent = history.filter { t - it.t <= DRAG_START_WINDOW_MS }
+        if (recent.size < MIN_CONSISTENT_STEPS + 1) return false
+        val tail = recent.takeLast(MIN_CONSISTENT_STEPS + 1)
+        for (i in 1 until tail.size) {
+            val step = (if (vertical) tail[i].y - tail[i - 1].y else tail[i].x - tail[i - 1].x) * dir
+            if (step < MIN_STEP || step > MAX_STEP) return false
+        }
+        return true
+    }
+
     private fun updateReverseBlock(center: Pt, t: Long) {
         val prev = prevCenter
         val dt = (t - prevT).coerceAtLeast(1L)
@@ -432,7 +454,10 @@ class GestureEngine(
     private fun dragPoint(kind: DragKind, lm: List<Pt>, center: Pt): Pt =
         if (kind == DragKind.VERTICAL) lm[INDEX_TIP] else center
 
-    private fun startDrag(kind: DragKind, dir: Int, initialAmount: Float, lm: List<Pt>, center: Pt, t: Long) {
+    private fun startDrag(
+        kind: DragKind, dir: Int, initialAmount: Float, initialSpeed: Float,
+        lm: List<Pt>, center: Pt, t: Long,
+    ) {
         dragging = true
         dragKind = kind
         dragDir = dir
@@ -445,6 +470,10 @@ class GestureEngine(
         dragLastFrameT = t
         dragLastMoveT = t
         dragSpeeds.clear()
+        // Bawa kecepatan gerakan sebelum swipe kedeteksi, biar kibasan cepat tetap fling
+        dragSpeeds.addLast(t to initialSpeed)
+        dragTotal = 0f
+        dragStartT = t
         blockedKind = null
         resetCandidate()
         dragListener?.onDragStart(kind, dir)
@@ -498,16 +527,30 @@ class GestureEngine(
             lastFiredStatic = classifyStatic(frame, lm, ar, cfg)
             releaseSince = 0L
             dragBlockedUntil = t + DRAG_COOLDOWN_MS
-            // Tangan biasanya balik ke posisi awal abis swipe: jangan dianggap swipe kebalikannya
-            blockedKind = kind
-            blockedDir = -dir
-            blockedSince = t
-            pausedSince = 0L
+            // Tangan biasanya balik ke posisi awal abis swipe: jangan dianggap swipe kebalikannya.
+            // Tapi kalau geseran tadi cuma kecil (ancang-ancang), jangan ngeblok arah sebaliknya,
+            // soalnya justru itu swipe yang dimaksud.
+            val wasRealSwipe = dragTotal >= SUBSTANTIAL_SWIPE || t - dragStartT >= SUBSTANTIAL_SWIPE_MS
+            if (wasRealSwipe) {
+                blockedKind = kind
+                blockedDir = -dir
+                blockedSince = t
+                // Kalau lepasnya karena tangan diam, hitungan "diam" mulai dari tangan berhenti
+                pausedSince = when {
+                    stillRelease -> dragLastMoveT
+                    flickRelease -> t
+                    else -> 0L
+                }
+            } else {
+                blockedKind = null
+                dragBlockedUntil = t
+            }
         }
     }
 
     private fun emitDragMove(amount: Float) {
         if (amount <= 0f) return
+        dragTotal += amount
         // Jari virtual ngikutin arah tangan, persis kayak jari di layar
         when (dragKind) {
             DragKind.HORIZONTAL -> dragListener?.onDragMove(dragDir * amount, 0f)
@@ -668,8 +711,17 @@ class GestureEngine(
         private const val DRAG_COOLDOWN_MS = 250L
         /** Tangan dianggap "berhenti" (blok gerak balik dibuka) di bawah kecepatan ini. */
         private const val PAUSE_SPEED = 0.25f
-        private const val PAUSE_MS = 120L
-        private const val BLOCK_MAX_MS = 700L
+        /** Tangan harus diam selama ini dulu sebelum boleh swipe ke arah sebaliknya. */
+        private const val PAUSE_MS = 350L
+        private const val BLOCK_MAX_MS = 1500L
+        /** Geseran lebih kecil & lebih singkat dari ini dianggap ancang-ancang, bukan swipe. */
+        private const val SUBSTANTIAL_SWIPE = 0.12f
+        private const val SUBSTANTIAL_SWIPE_MS = 400L
+        /** Mulai swipe butuh sekian frame berturut-turut gerak searah. */
+        private const val MIN_CONSISTENT_STEPS = 3
+        private const val MIN_STEP = 0.002f
+        /** Loncatan lebih dari ini dalam 1 frame dianggap glitch model, bukan gerakan. */
+        private const val MAX_STEP = 0.15f
 
         private const val POINTER_ARM_MS = 200L
         private const val POINTER_EXIT_MS = 300L

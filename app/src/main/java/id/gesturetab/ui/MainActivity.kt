@@ -272,7 +272,7 @@ private fun MainScreen() {
                     Text(
                         "Angkat telunjuk + jari tengah, terus swipe ke atas atau ke bawah kayak di layar HP. " +
                             "Tangan balik ke posisi awal nggak dihitung, jadi bisa swipe berulang. " +
-                            "Mau ganti arah? Diamin tangan sebentar, baru swipe ke arah sebaliknya.",
+                            "Mau ganti arah? Diamin tangan ±0,4 detik, baru swipe ke arah sebaliknya.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

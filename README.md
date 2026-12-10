@@ -82,7 +82,8 @@ Arah gerak udah di-mirror kayak cermin: tangan lu gerak ke kanan = "jari" di lay
 - Angkat **telunjuk + jari tengah**, terus swipe **ke atas atau ke bawah**, persis kayak swipe di layar HP. Tangan kanan atau kiri sama aja.
 - Jari virtual ngikutin arah tangan: tangan naik = konten naik (lihat yang di bawah), tangan turun = konten turun.
 - **Tangan balik ke posisi awal nggak dihitung** (kayak ngangkat jari dari layar), jadi bisa swipe berulang ke arah yang sama.
-- **Mau ganti arah?** Diamin tangan sebentar (±0,1 detik), baru swipe ke arah sebaliknya.
+- **Mau ganti arah?** Diamin tangan ±0,4 detik, baru swipe ke arah sebaliknya. (Sengaja agak lama biar tangan yang diturunin/ditahan bentar abis swipe nggak kebaca swipe kebalikannya.)
+- **Anti kebalik:** swipe baru mulai kalau tangan gerak searah beberapa frame berturut-turut (titik tangan yang "loncat" 1 frame diabaikan), dan ancang-ancang kecil sebelum swipe nggak ngeblok arah yang dimaksud.
 - Gerak pelan = scroll pelan ngikutin; kibas cepat = konten meluncur (fling) dengan momentum sesuai kecepatan tangan.
 - Kalau kamera nge-blur waktu tangan gerak cepat, pose ✌️ tetap "diingat" ±0,35 detik biar scroll-nya nggak putus.
 - **Kenapa mulus:** (1) yang dilacak ujung telunjuk, bagian yang paling banyak gerak waktu swipe; (2) posisinya dihaluskan *One Euro Filter* biar getaran tangan nggak kebawa; (3) jari virtual "ngejar" posisi tangan pakai gerak pegas tiap 24 ms, jadi nggak patah-patah walau kamera cuma 30 fps; (4) kamera diproses 30 fps waktu ada tangan, turun ke 8 fps waktu nggak ada tangan biar hemat baterai.
@@ -182,7 +183,8 @@ Kamera depan (CameraX, 640x480, ~15 fps)
 | Swipe sering kepicu nggak sengaja | Naikin "Jarak swipe" (mode klasik) |
 | Swipe beneran kerasa kebanyakan/kurang jauh | Atur slider "Jarak geser" |
 | Arah scroll kebalik | Nyalain "Balik arah geser" |
-| Swipe balik ke arah sebaliknya nggak kebaca | Diamin tangan sebentar dulu sebelum ganti arah |
+| Swipe balik ke arah sebaliknya nggak kebaca | Diamin tangan ±0,4 detik dulu sebelum ganti arah |
+| Swipe kadang kebaca kebalik | Liat status "Terakhir" di app buat tau arah yang kebaca, mulai swipe dengan gerakan yang tegas |
 | Klik pointer nggak kepicu | Cek angka "jempol-tengah" di status app, rapetin ujung jempol ke ujung jari tengah |
 | Kursor/scroll goyang atau patah-patah | Tambah cahaya dari depan (di ruangan redup kamera otomatis turun FPS), pastiin FPS 30 |
 | Pose telat kepicu | Turunin "Lama tahan pose" |

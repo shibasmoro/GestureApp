@@ -442,7 +442,8 @@ class GestureEngineTest {
             return kotlin.math.sqrt(v.map { (it - m) * (it - m) }.average().toFloat())
         }
         val rawSd = stdev(rawSteps.drop(4))
-        val outSd = stdev(s.drag.stepsY)
+        // Langkah pertama = lompatan nangkep gerakan sebelum swipe kedeteksi (dihaluskan di sisi layar)
+        val outSd = stdev(s.drag.stepsY.drop(1))
         assertTrue("lebih halus: raw $rawSd vs layar $outSd", outSd < rawSd * 0.97f)
         assertTrue("jarak total ${s.drag.sumY}", s.drag.sumY in -0.40f..-0.28f)
         assertEquals("satu geseran doang", 1, s.drag.kinds.size)
@@ -455,5 +456,70 @@ class GestureEngineTest {
         s.frames(200, "Victory") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 200f) }
         s.frames(600, "Victory") { peace(0.5f, 0.5f) }
         assertTrue("sumY ${s.drag.sumY}", s.drag.sumY in -0.33f..-0.25f)
+    }
+
+    // ------------------------------------------------ skenario "kebalik"
+
+    @Test
+    fun `Ancang-ancang turun dikit sebelum swipe naik  tetap kebaca naik`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.6f) }
+        s.frames(130, "Victory") { dt -> peace(0.5f, 0.6f + 0.04f * dt / 130f) }   // ancang-ancang turun
+        s.frames(330, "Victory") { dt -> peace(0.5f, 0.64f - 0.3f * dt / 330f) }   // swipe naik
+        s.frames(600, "Victory") { peace(0.5f, 0.34f) }
+        assertTrue("dirs ${s.drag.dirs}", s.drag.dirs.isNotEmpty() && s.drag.dirs.last() == -1)
+        assertTrue("arah naik nggak keblok: ${s.drag.dirs}", -1 in s.drag.dirs)
+    }
+
+    @Test
+    fun `Ancang-ancang turun agak panjang  swipe naik setelahnya nggak keblok`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.55f) }
+        s.frames(260, "Victory") { dt -> peace(0.5f, 0.55f + 0.07f * dt / 260f) }  // ancang-ancang 7%
+        s.frames(330, "Victory") { dt -> peace(0.5f, 0.62f - 0.3f * dt / 330f) }   // swipe naik
+        s.frames(600, "Victory") { peace(0.5f, 0.32f) }
+        assertEquals("swipe naik kebaca", -1, s.drag.dirs.last())
+    }
+
+    @Test
+    fun `Swipe naik  tahan bentar di atas  turunin tangan  nggak jadi swipe turun`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.8f) }
+        s.frames(330, "Victory") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 330f) }
+        s.frames(260, "Victory") { peace(0.5f, 0.5f) }                            // tahan bentar
+        s.frames(400, "Victory") { dt -> peace(0.5f, 0.5f + 0.35f * dt / 400f) }   // turunin tangan
+        assertEquals(listOf(-1), s.drag.dirs)
+    }
+
+    @Test
+    fun `Swipe naik lalu tangan diturunin keluar frame  nggak swipe turun`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.7f) }
+        s.frames(330, "Victory") { dt -> peace(0.5f, 0.7f - 0.3f * dt / 330f) }
+        s.frames(200, "Victory") { peace(0.5f, 0.4f) }
+        s.frames(260, "Victory") { dt -> peace(0.5f, 0.4f + 0.5f * dt / 260f) }    // jatuhin tangan
+        s.frames(300, null) { null }
+        assertEquals(listOf(-1), s.drag.dirs)
+    }
+
+    @Test
+    fun `Titik tangan loncat 1 frame  nggak mulai swipe`() {
+        val s = Sim()
+        var i = 0
+        s.frames(1500, "Victory") {
+            i++
+            if (i == 10) peace(0.5f, 0.70f) else peace(0.5f, 0.6f)               // glitch 1 frame
+        }
+        assertTrue("${s.drag.events}", s.drag.events.isEmpty())
+    }
+
+    @Test
+    fun `Sengaja ganti arah setelah diam  tetap bisa`() {
+        val s = Sim()
+        s.frames(400, "Victory") { peace(0.5f, 0.8f) }
+        s.frames(330, "Victory") { dt -> peace(0.5f, 0.8f - 0.3f * dt / 330f) }  // naik
+        s.frames(600, "Victory") { peace(0.5f, 0.5f) }                            // diam
+        s.frames(330, "Victory") { dt -> peace(0.5f, 0.5f + 0.3f * dt / 330f) }  // turun
+        assertEquals(listOf(-1, 1), s.drag.dirs)
     }
 }
